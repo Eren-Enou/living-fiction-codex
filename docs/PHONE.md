@@ -37,12 +37,18 @@ the phone, importing the story again does not move it back.
 
 ## Installing
 
-It needs an HTTPS address, because iOS keeps web apps offline only then. On the iPhone, open the address in
-Safari, tap Share, then *Add to Home Screen*, and start it from there before entering anything: what is
+The address is <https://eren-enou.github.io/living-fiction-codex/>. iOS keeps web apps offline only from HTTPS. Open it on the
+iPhone in Safari, tap Share, then *Add to Home Screen*, and start it from there before entering anything: what is
 entered in Safari may not carry over.
 
 On `NAME.github.io`, all of an account's project pages count as one site and could read each other's stored
 data. Host only pages you trust there.
+
+## Publishing
+
+`.github/workflows/pages.yml` publishes `phone/` with GitHub Pages on every push to `main` that changes it, and
+refuses if `sw.js` was not stamped. Installed copies then offer *Update* the next time they are opened with a
+connection. GitHub can see that the program was downloaded, as with any website, but not what is entered.
 
 ## Trying it on a computer
 

@@ -16,8 +16,8 @@ does not show the books themselves. It remembers where you are and what you thou
 - **History**: days, totals and milestones.
 - **Settings**: theme, export and import. Your library exists only on your phone, so export now and then.
 
-It has to be served over HTTPS to be installed. See [The phone app](docs/PHONE.md) for installing, trying it on
-a computer, and what is not yet tested.
+**Install it:** open <https://eren-enou.github.io/living-fiction-codex/> in Safari on an iPhone, tap Share, then *Add to Home Screen*. That
+address serves only the program; it never receives what you enter. See [The phone app](docs/PHONE.md) for trying it on a computer and what is not yet tested.
 
 # The desktop codex
 

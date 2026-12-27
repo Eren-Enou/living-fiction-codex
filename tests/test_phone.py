@@ -100,7 +100,7 @@ class Phone(unittest.TestCase):
     def browse(self, server, profile, step):
         url = f"http://localhost:{server.server_port}/test/page.html?run={step}"
         browser = subprocess.Popen(
-            [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}",
+            [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-sync", f"--user-data-dir={profile}",
              "--window-size=500,1000", "--remote-debugging-port=0", url],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
