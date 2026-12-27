@@ -6,13 +6,12 @@ from contextlib import closing
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from .. import authoring, backup, library, proposals
+from .. import authoring, backup, library, proposals, views
 from ..db import Invalid, NotFound, connect
 from ..extraction import assistant, build_request
 from ..extraction.fixture import FixtureExtractor
 from ..jsontext import decode
-from ..knowledge import load
-from ..refresher import refresher
+from ..knowledge import chapter_texts, load
 from ..search import search
 from ..sources.demo import load_demo
 from ..sources.salvage import load_salvage
@@ -152,17 +151,38 @@ def create_app(db_path):
 
     @app.get("/api/fictions/<int:fiction_id>/world")
     def world(fiction_id):
+        """An overview of the world, and in `view` the records for one screen."""
         known = load(db_path, fiction_id, number("chapter"))
+        name, chosen = request.args.get("view"), number("id")
+        if name == "review":
+            view = proposals.load_queue(db_path, fiction_id, batch_id=chosen, world=known)
+        elif name == "chapter":
+            view = chapter_view(fiction_id, known, chosen)
+        elif name:
+            view = views.detail(known, name, chosen, request.args.get("all") == "1", number("before"),
+                                number("window"))
+        else:
+            view = None
         # fiction_id and chapter let the browser discard an answer to a question it no longer asks.
-        return jsonify(fiction_id=fiction_id, **known,
-                       processing=proposals.processing(db_path, fiction_id, known["chapter"]),
-                       refresher=refresher(known, number("window")))
+        return jsonify(fiction_id=fiction_id, **views.overview(known),
+                       fiction=read(lambda c: library.get_fiction(c, fiction_id)),
+                       processing=proposals.processing(db_path, fiction_id, known["chapter"]), view=view)
+
+    def chapter_view(fiction_id, known, chosen):
+        if chosen is None or chosen > known["chapter"]:  # Says nothing about what may be stored there.
+            return {"number": chosen, "met": False}
+        texts = chapter_texts(db_path, fiction_id, known["chapter"], only=chosen)
+        return {"number": chosen, "met": True, "body": texts.get(chosen, ""),
+                "notes": [n for n in known["notes"] if n["chapter"] == chosen],
+                "batches": [b for b in proposals.load_queue(db_path, fiction_id, world=known)["batches"]
+                            if b["chapter"] == chosen]}
 
     @app.get("/api/fictions/<int:fiction_id>/search")
     def find(fiction_id):
         known = load(db_path, fiction_id, number("chapter"))
+        texts = chapter_texts(db_path, fiction_id, known["chapter"])
         return jsonify(fiction_id=fiction_id, chapter=known["chapter"],
-                       results=search(known, request.args.get("q", "")))
+                       results=search(known, request.args.get("q", ""), texts))
 
     # Authoring
 
@@ -216,10 +236,6 @@ def create_app(db_path):
         response = extractor.extract(request_for(fiction_id, chapter, False))
         return queued(write(lambda c: proposals.import_response(
             c, db_path, fiction_id, chapter, response, extractor.name, extractor.origin)))
-
-    @app.get("/api/fictions/<int:fiction_id>/review")
-    def review(fiction_id):
-        return jsonify(proposals.load_queue(db_path, fiction_id, number("chapter")))
 
     @app.patch("/api/fictions/<int:fiction_id>/proposals/<int:proposal_id>")
     def edit_proposal(fiction_id, proposal_id):

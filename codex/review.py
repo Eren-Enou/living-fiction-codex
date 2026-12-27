@@ -15,6 +15,7 @@ class Index:
 
     def __init__(self, world):
         self.own = world["own_names"]
+        self.kept = {d["id"]: d["entry_id"] for d in world["duplicates"]}
         self.names, self.introduced, self.records, self.root = {}, {}, {}, {}
         for e in world["entries"]:
             for i in (e["id"], *e["merged_ids"]):
@@ -25,6 +26,14 @@ class Index:
                     i = a["subject_id"]
                     self.names.setdefault(fold(a["value"]), set()).add(i)
                     self.introduced[i] = min(self.introduced.get(i, a["known_from"]), a["known_from"])
+
+    def follow(self, data):
+        """Point references at the entry that was kept, if theirs has been merged as a duplicate."""
+        for field in ("subject", "object"):
+            if (ref := data.get(field)) and ref.get("id") in self.kept:
+                data[field] = {"id": self.kept[ref["id"]]}
+        if data.get("existing") in self.kept:
+            data["existing"] = self.kept[data["existing"]]
 
     def lookup(self, name):
         """The one entity this name means, or None if it is unknown or ambiguous."""
@@ -45,6 +54,7 @@ def resolve(records, index):
         if r["kind"] == "entity":
             new_names.setdefault(fold(r["data"]["name"]), []).append(r["key"])
     for r in records:
+        index.follow(r["data"])
         for field in ("subject", "object"):
             ref = r["data"].get(field)
             if ref and "id" in ref and ref["id"] not in index.introduced:
@@ -76,6 +86,9 @@ def check(proposals, index, later):
     """
     by_key = {p["key"]: p for p in proposals}
     for p in proposals:
+        index.follow(p["data"])
+        if p["kind"] == "entity":
+            p["made"] = index.kept.get(p["made"], p["made"])
         p.update(problems=[], warnings=[], needs=[], duplicates=[], ready=False)
         if p["state"] == "pending":
             (_check_entity if p["kind"] == "entity" else _check_record)(p, proposals, by_key, index, later)

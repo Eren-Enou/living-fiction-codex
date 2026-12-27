@@ -7,7 +7,7 @@ from . import backup
 
 # Append a script to migrate; user_version records how many have run.
 MIGRATIONS = [Path(__file__).with_name(name) for name in (
-    "schema.sql", "schema_002_extraction.sql")]
+    "schema.sql", "schema_002_extraction.sql", "schema_003_daily_use.sql")]
 
 
 class Invalid(ValueError):

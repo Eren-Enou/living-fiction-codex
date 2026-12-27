@@ -24,10 +24,12 @@ function layout(nodes, edges) {
     n.x = W / 2 + radius * Math.cos(angle) * 1.4;
     n.y = H / 2 + radius * Math.sin(angle);
   });
+  // Many nodes push each other to the edges, so the pull to the middle grows with them.
+  const pull = 1 + nodes.length / 8;
   const spring = Math.min(170, 620 / Math.sqrt(nodes.length));
   for (let step = 0; step < 400; step++) {
     const heat = 1 - step / 400;
-    for (const n of nodes) { n.dx = (W / 2 - n.x) * 0.012; n.dy = (H / 2 - n.y) * 0.03; }
+    for (const n of nodes) { n.dx = (W / 2 - n.x) * 0.012 * pull; n.dy = (H / 2 - n.y) * 0.03 * pull; }
     for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
       const a = nodes[i], b = nodes[j];
       const x = a.x - b.x || 0.1, y = a.y - b.y || 0.1, d2 = Math.max(x * x + y * y, 100);
@@ -45,6 +47,22 @@ function layout(nodes, edges) {
       n.y = Math.min(H - 40, Math.max(30, n.y + (n.dy / d) * move));
     }
   }
+}
+
+const DRAWN = 40;
+
+// The entries worth drawing: everyone with a tie, or the best connected when that is too many to read.
+export function choose(entries, relationships, focus = null, limit = DRAWN) {
+  const ties = new Map();
+  for (const { subject, object } of relationships) for (const [a, b] of [[subject, object], [object, subject]]) {
+    if (!ties.has(a)) ties.set(a, new Set());
+    ties.get(a).add(b);
+  }
+  const tied = entries.filter((e) => ties.has(e.id));
+  const near = focus === null ? tied : tied.filter((e) => e.id === focus || ties.get(focus)?.has(e.id));
+  if (tied.length <= limit) return { nodes: tied, total: tied.length };
+  const nodes = [...near].sort((a, b) => (b.id === focus) - (a.id === focus) || ties.get(b.id).size - ties.get(a.id).size || a.id - b.id).slice(0, limit);
+  return { nodes, total: tied.length };
 }
 
 export function graph(entries, relationships, onselect) {

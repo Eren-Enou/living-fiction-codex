@@ -83,12 +83,14 @@ export function entryForm(ctx, entry) {
       ]),
     ],
     onsubmit: async (data) => {
+      // Moving the introduction moves records with it, so only on request.
+      if (entry && data.introduced_in === entry.introduced_in) delete data.introduced_in;
       if (entry) await api("PATCH", `${base}/${entry.id}`, data);
       else {
         const { id } = await api("POST", base, data);
         if (data.introduced_in <= ctx.world.chapter) ctx.open(id);
       }
-      saved(ctx, data.introduced_in);
+      saved(ctx, data.introduced_in ?? ctx.world.chapter);
     },
   });
 }
@@ -96,7 +98,10 @@ export function entryForm(ctx, entry) {
 const TITLES = { fact: "fact", relationship: "relationship", name: "name", identity: "identity reveal", theory: "theory" };
 
 // type is an assertion kind, or "theory" for a fact preset as one.
-export function assertionForm(ctx, entry, type, existing, replacing) {
+export async function assertionForm(ctx, entry, type, existing, replacing) {
+  if (!entry.history) {
+    try { entry = await ctx.entry(entry.id); } catch (problem) { toast(problem.message); return; }
+  }
   const { world, fiction } = ctx;
   const kind = type === "theory" ? "fact" : type;
   const theory = type === "theory" || existing?.basis === "theory";
@@ -116,7 +121,7 @@ export function assertionForm(ctx, entry, type, existing, replacing) {
     submit: existing ? "Save" : "Add",
     intro: kind === "identity" ? `From the chapter you choose, ${entry.name} becomes part of the other entry. Before it, they stay separate.` : null,
     fields: [
-      kind === "name" && { name: "predicate", label: "Use as", type: "select", options: [["alias", "Alias"], ["primary", "Main name from this chapter on"]], value: existing?.predicate ?? "alias" },
+      kind === "name" && !existing?.from_duplicate && { name: "predicate", label: "Use as", type: "select", options: [["alias", "Alias"], ["primary", "Main name from this chapter on"]], value: existing?.predicate ?? "alias" },
       kind === "fact" && { name: "predicate", label: "Label", required: true, suggestions: FACT_LABELS, value: existing?.predicate ?? replacing?.predicate ?? (theory ? "theory" : ""), hint: entry.kind === "mystery" && !theory ? "Use “resolution” to mark this mystery solved." : null },
       kind === "relationship" && { name: "predicate", label: `${entry.name} is…`, required: true, suggestions: TIE_LABELS, value: existing?.predicate },
       (kind === "relationship" || kind === "identity") && {
@@ -132,10 +137,9 @@ export function assertionForm(ctx, entry, type, existing, replacing) {
       replaceable.length && { name: "mode", label: "How", type: "select", value: "changed", when: (v) => v.target, options: LINK_OPTIONS },
     ].filter(Boolean),
     onsubmit: async ({ target, mode, object_id, ...data }) => {
-      if (object_id) {
-        // After a merge the form shows the combined entry; keep the original link unless it was changed.
-        data.object_id = existing && Number(object_id) === existing.object ? existing.object_id : Number(object_id);
-      }
+      // Entries can be shown combined. Unless the reader changed it, the record keeps its original link.
+      if (object_id && !(existing && Number(object_id) === existing.object)) data.object_id = Number(object_id);
+      if (existing?.from_duplicate) delete data.predicate;
       if (guessed(data)) data.status = "unverified";
       if (target) data.links = [{ target_id: Number(target), mode }];
       if (existing) await api("PATCH", `${base}/${existing.id}`, data);
@@ -175,7 +179,7 @@ export async function remove(ctx, type, id, label) {
 
 // One line of plain text for a record.
 export function describe(world, a) {
-  const name = (id) => world.entries.find((e) => e.id === id)?.name ?? "Unknown";
+  const name = (id) => world.byId.get(id)?.name ?? "Unknown";
   if (a.kind === "name") return `${a.predicate === "primary" ? "Known as" : "Also called"} ${a.value}`;
   if (a.kind === "identity") return `${world.own_names[a.subject_id]} is really ${world.own_names[a.object_id]}`;
   if (a.kind === "relationship") return `${name(a.subject)} ${a.predicate} ${name(a.object)}`;

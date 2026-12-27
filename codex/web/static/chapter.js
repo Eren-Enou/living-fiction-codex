@@ -4,7 +4,7 @@ import { api, attempt, explain, h, openForm, toast } from "./dom.js";
 import { FACT_LABELS, KINDS, TIE_LABELS, noteForm, remove } from "./forms.js";
 import { proposalGroups } from "./review.js";
 
-export const STATES = { none: "Not processed", review: "To review", done: "Processed" };
+export const STATES = { empty: "Nothing to process", waiting: "Waiting", failed: "Failed", review: "To review", done: "Processed" };
 
 // Typed but unsaved work, kept while the reader looks at other pages.
 const drafts = new Map();
@@ -15,11 +15,11 @@ export function chaptersView(ctx) {
   if (ctx.entryId !== null) return chapterPage(ctx, ctx.entryId);
   const { world, fiction } = ctx;
   const chapters = [...world.chapters].reverse();
-  const waiting = chapters.filter((c) => (world.processing.chapters[c.number] ?? "none") === "none" && c.body).length;
+  const waiting = chapters.filter((c) => world.processing.chapters[c.number] === "waiting").length;
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Chapters"),
       h("p", { class: "muted" }, `You have read to chapter ${fiction.current_chapter}. Processing is separate: it shows whether a chapter's knowledge is in the codex.`,
-        waiting ? ` ${waiting} with text ${waiting === 1 ? "is" : "are"} not processed.` : ""),
+        waiting ? ` ${waiting} ${waiting === 1 ? "is" : "are"} waiting for extraction.` : ""),
       h("div", { class: "row" },
         h("a", { class: "button primary", href: ctx.latest("chapters", fiction.current_chapter + 1) }, `Log chapter ${fiction.current_chapter + 1}`),
         h("button", { onclick: () => openForm({
@@ -30,7 +30,7 @@ export function chaptersView(ctx) {
     chapters.length ? h("ul", { class: "records" }, chapters.map((c) => h("li", { class: "record" },
       h("span", { class: "ch" }, `ch ${c.number}`),
       h("div", {}, h("a", { href: ctx.href("chapters", c.number) }, c.title || `Chapter ${c.number}`)),
-      stateMark(world.processing.chapters[c.number] ?? "none"))))
+      stateMark(world.processing.chapters[c.number] ?? "empty"))))
       : h("p", { class: "empty" }, "No chapters recorded yet."));
 }
 
@@ -42,14 +42,15 @@ function chapterPage(ctx, number) {
     return h("div", {}, back, h("h1", {}, `Chapter ${number}`),
       h("p", { class: "empty" }, `You are viewing chapter ${world.chapter}. `, h("a", { href: ctx.latest("chapters", number) }, `Go to your latest view to open chapter ${number}`), "."));
   }
-  const chapter = world.chapters.find((c) => c.number === number);
+  const known = world.chapters.find((c) => c.number === number);
+  const chapter = known && { ...known, body: ctx.view.body };
   const link = chapter?.source_url || fiction.source_url;
   return h("div", { class: "chapter-page" }, back,
     h("header", { class: "page-head" },
       h("h1", {}, `Chapter ${number}`, chapter?.title && `: ${chapter.title}`),
       h("div", { class: "row" },
         h("span", { class: "mark" }, upcoming ? "Not finished yet" : "Read"),
-        !upcoming && stateMark(world.processing.chapters[number] ?? "none"),
+        !upcoming && stateMark(world.processing.chapters[number] ?? "empty"),
         link && h("a", { href: link, target: "_blank", rel: "noopener noreferrer" }, chapter?.source_url ? "Open this chapter ↗" : "Open story page ↗"),
         h("span", { class: "grow" }),
         number > 0 && h("a", { href: ctx.href("chapters", number - 1) }, "Previous"),
@@ -61,7 +62,7 @@ function chapterPage(ctx, number) {
 }
 
 function notes(ctx, number) {
-  const mine = ctx.world.notes.filter((n) => n.chapter === number);
+  const mine = ctx.view.notes ?? [];
   return mine.length > 0 && h("section", {}, h("h2", {}, "Notes on this chapter"),
     h("ul", { class: "notes" }, mine.map((n) => h("li", {}, h("p", {}, n.body), h("div", { class: "row small" }, h("span", { class: "grow" }),
       h("button", { class: "quiet", onclick: () => noteForm(ctx, null, n) }, "Edit"),
@@ -180,9 +181,9 @@ function developments(ctx, number, saved, changed) {
 function extraction(ctx, number, chapter) {
   const base = `/fictions/${ctx.fiction.id}/chapters/${number}`;
   const key = `${ctx.fiction.id}:${number}:response`;
-  const state = ctx.world.processing.chapters[number] ?? "none";
-  const hasNotes = ctx.world.notes.some((n) => n.chapter === number);
-  const batches = ctx.queue.batches.filter((b) => b.chapter === number);
+  const state = ctx.world.processing.chapters[number] ?? "empty";
+  const hasNotes = ctx.view.notes.length > 0;
+  const batches = ctx.view.batches;
 
   const include = h("input", { type: "checkbox" });
   const request = h("div", {});
@@ -204,7 +205,7 @@ function extraction(ctx, number, chapter) {
 
   return h("section", { class: "extraction" }, h("h2", {}, "Extract knowledge"),
     batches.map((b) => {
-      const pending = b.proposals.filter((p) => p.state === "pending").length;
+      const pending = (b.counts.pending ?? 0);
       return h("p", {}, h("a", { href: ctx.href("review", b.id) }, pending ? `Review ${pending} waiting proposal${pending > 1 ? "s" : ""}` : "See the reviewed proposals"), h("span", { class: "muted" }, ` from the ${b.extractor}`));
     }),
     !chapter?.body && !hasNotes ? h("p", { class: "muted" }, "Add chapter text, an excerpt or a note above first.") : h("ol", { class: "steps" },
@@ -226,9 +227,9 @@ function extraction(ctx, number, chapter) {
           } catch (problem) { result.replaceChildren(h("div", { class: "form-error" }, explain(problem))); }
         } }, "Check reply")), result)),
     h("p", {}, state !== "review" && !batches.length && h("button", { class: "quiet", onclick: () => attempt(async () => {
-      await api("PUT", `${base}`, { processed: state === "none" });
+      await api("PUT", `${base}`, { processed: state !== "done" });
       ctx.reload();
-    }) }, state === "none" ? "Nothing to extract: mark as processed" : "Mark as not processed")));
+    }) }, state !== "done" ? "Nothing to extract: mark as processed" : "Mark as not processed")));
 }
 
 function preview(ctx, seen, add) {

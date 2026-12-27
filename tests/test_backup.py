@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
-from codex import backup, db, library
+from codex import backup, db, library, proposals
 from codex.db import connect, migrate
 from codex.knowledge import load
 from tests.support import WorldCase, find
@@ -64,6 +64,33 @@ class Migration(unittest.TestCase):
         self.assertEqual((backup.inspect(self.path), contents(self.path)), (1, before))
         with closing(sqlite3.connect(self.path)) as conn:
             self.assertIsNone(conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'half'").fetchone())
+
+
+class MigrationFromV2(unittest.TestCase):
+    """The previous release also stored extraction batches."""
+
+    def test_upgrade_keeps_worlds_and_proposals(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "old.db"
+            with closing(sqlite3.connect(path)) as conn:
+                conn.executescript(V1.with_name("v2.sql").read_text(encoding="utf-8"))
+            tables = ("fictions", "chapters", "entities", "assertions", "batches", "proposals", "proposal_results")
+
+            def rows(columns=None):
+                with closing(sqlite3.connect(path)) as conn:
+                    columns = columns or {t: [r[1] for r in conn.execute(f"PRAGMA table_info({t})")] for t in tables}
+                    return columns, {t: conn.execute(f"SELECT {', '.join(columns[t])} FROM {t} ORDER BY 1, 2")
+                                     .fetchall() for t in tables}
+
+            columns, before = rows()
+            self.assertTrue(all(before.values()))
+            migrate(path)
+            self.assertEqual(rows(columns)[1], before)
+            self.assertEqual(backup.inspect(path), len(db.MIGRATIONS))
+            self.assertEqual(find(load(path, 1, 12), "Corin Halloran")["aliases"], ["Corin Vale", "The Heron"])
+            batch = proposals.load_queue(path, 2)["batch"]
+            self.assertEqual((batch["chapter"], sorted(batch["counts"])), (5, ["pending", "rejected"]))
+            self.assertEqual(proposals.processing(path, 2)["chapters"][6], "done")
 
 
 class Backup(WorldCase):

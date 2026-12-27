@@ -6,6 +6,10 @@ from codex.web.api import create_app
 from tests.support import WorldCase
 
 
+VIEWS = ("refresher", f"entry&id=1", "relationships", "timeline", "thoughts", "review", "chapter&id=40",
+         "chapter&id=41", "chapter&id=90")
+
+
 class Api(WorldCase):
     def setUp(self):
         super().setUp()
@@ -24,7 +28,8 @@ class Api(WorldCase):
         self.post("/assertions", kind="fact", subject_id=entry, predicate="station", value="Prince",
                   known_from=80, links=[{"target_id": old, "mode": "corrected"}])
         facts = lambda n: [f["value"] for f in
-                           self.http.get(f"{self.base}/world?chapter={n}").json["entries"][0]["facts"]]
+                           self.http.get(f"{self.base}/world?chapter={n}&view=entry&id={entry}").json["view"]["history"]
+                           if f["kind"] == "fact" and f["state"] == "current"]
         self.assertEqual((facts(40), facts(80)), (["Merchant"], ["Prince"]))
         search = lambda n: self.http.get(f"{self.base}/search?chapter={n}&q=prince").json["results"]
         self.assertEqual((search(79), search(80)[0]["name"]), ([], "Corin"))
@@ -35,7 +40,7 @@ class Api(WorldCase):
         self.entry("SECRET", 90)
         with self.conn:
             self.conn.execute("UPDATE chapters SET title = 'SECRET', body = 'SECRET' WHERE number > 40")
-        for path in ("/world?chapter=40", "/search?chapter=40&q=secret", "/search?chapter=40&q=corin", ""):
+        for path in ("/world?chapter=40", *(f"/world?chapter=40&all=1&view={v}" for v in VIEWS), "/search?chapter=40&q=secret", "/search?chapter=40&q=corin", ""):
             self.assertNotIn("SECRET", self.http.get(self.base + path).text)
         self.assertNotIn("SECRET", self.http.get("/api/fictions").text)
         self.assertIn("SECRET", self.http.get(self.base + "/world").text)
@@ -77,19 +82,19 @@ class Api(WorldCase):
                                "entities": [{"key": "m", "kind": "character", "name": "Mara"}],
                                "facts": [{"entry": "m", "label": "crime", "text": "Theft", "basis": "narrative"}]})
         self.assertEqual(len(self.post("/chapters/3/preview", response=response).json["proposals"]), 2)
-        self.assertEqual(self.http.get(self.base + "/review").json["batches"], [])
+        self.assertEqual(self.http.get(self.base + "/world?view=review").json["view"]["batches"], [])
         first = self.post("/chapters/3/import", response=response)
         again = self.post("/chapters/3/import", response=response)
         self.assertEqual((first.status_code, again.status_code, again.json["new"]), (201, 200, False))
         self.assertEqual(self.http.get("/api/fictions").json[0]["to_review"], 2)
-        batch = self.http.get(self.base + "/review").json["batches"][0]
+        batch = self.http.get(self.base + "/world?view=review").json["view"]["batch"]
         ids = [p["id"] for p in batch["proposals"]]
         refused = self.post("/proposals/accept", ids=ids[1:])
         self.assertEqual((refused.status_code, len(refused.json["details"])), (400, 1))
         self.http.patch(f"{self.base}/proposals/{ids[1]}", json={"value": "Petty theft"})
         self.assertEqual(self.post("/proposals/accept", ids=ids).status_code, 200)
         world = self.http.get(self.base + "/world").json
-        self.assertEqual(world["entries"][0]["facts"][0]["value"], "Petty theft")
+        self.assertEqual(world["entries"][0]["gist"], "Petty theft")
         self.assertEqual(world["processing"], {"chapters": {"3": "done"}, "to_review": 0})
         self.assertEqual(self.http.get(self.base + "/world?chapter=2").json["entries"], [])
         self.post(f"/batches/{batch['id']}/reverse")

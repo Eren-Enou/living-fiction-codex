@@ -6,20 +6,32 @@ from .gate import open_gate
 def load(path, fiction_id, chapter=None):
     """The reader's knowledge of one fiction at one chapter."""
     with open_gate(path, fiction_id, chapter) as (conn, chapter):
-        def rows(table, order):
-            return [dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY {order}")]
+        def rows(table, order, columns="*"):
+            return [dict(r) for r in conn.execute(f"SELECT {columns} FROM {table} ORDER BY {order}")]
 
         return project(
             chapter,
             rows("visible_entities", "id"),
             rows("visible_assertions", "known_from, id"),
             rows("visible_links", "source_id, target_id"),
-            rows("visible_chapters", "number"),
+            # Bodies are large and rarely needed: see chapter_texts.
+            rows("visible_chapters", "number", "number, title, source_url, processed_at,"
+                 " processing_error, body <> '' AS has_text"),
             rows("visible_notes", "chapter, id"),
+            rows("visible_duplicates", "id"),
+            rows("visible_checkpoints", "chapter"),
         )
 
 
-def project(chapter, entities, assertions, links, chapters, notes):
+def chapter_texts(path, fiction_id, chapter=None, only=None):
+    """{number: text} for the chapters known at `chapter`, or for just one of them."""
+    with open_gate(path, fiction_id, chapter) as (conn, _):
+        return {r["number"]: r["body"] for r in conn.execute(
+            "SELECT number, body FROM visible_chapters WHERE body <> '' AND (? IS NULL OR number = ?)"
+            " ORDER BY number", (only, only))}
+
+
+def project(chapter, entities, assertions, links, chapters, notes, duplicates=(), checkpoints=()):
     _apply_links(entities, assertions, links)
     root = _merge_identities(entities, assertions)
 
@@ -37,6 +49,9 @@ def project(chapter, entities, assertions, links, chapters, notes):
     # Each entity's own name, which stays distinct after a merge: "The Heron is really Corin".
     own_names = {a["subject_id"]: a["value"] for a in assertions
                  if a["kind"] == "name" and a["predicate"] == "primary" and a["state"] == "current"}
+    for a in assertions:  # An entry first met through a duplicate has only that one's name so far.
+        if a["kind"] == "name":
+            own_names.setdefault(a["subject_id"], a["value"])
 
     for a in assertions:
         a["subject"] = root[a["subject_id"]]
@@ -68,6 +83,8 @@ def project(chapter, entities, assertions, links, chapters, notes):
         "theories": [a for a in assertions if a["basis"] == "theory"],
         "chapters": chapters,
         "notes": notes,
+        "duplicates": list(duplicates),
+        "checkpoints": list(checkpoints),
     }
 
 

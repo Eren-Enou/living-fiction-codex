@@ -30,8 +30,7 @@ def load_salvage(path, accept_through=4, extract_through=5):
                 batch_id, _ = proposals.import_response(
                     conn, path, fiction_id, number, response, extractor.name, extractor.origin)
             if number <= accept_through:
-                batch = next(b for b in proposals.load_queue(path, fiction_id)["batches"]
-                             if b["id"] == batch_id)
+                batch = proposals.load_queue(path, fiction_id, batch_id=batch_id)["batch"]
                 with conn:
                     proposals.accept(conn, path, fiction_id, [p["id"] for p in batch["proposals"]])
     return fiction_id

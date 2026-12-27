@@ -19,55 +19,68 @@ from .review import Index, check, resolve
 
 # Reading, through the gate
 
-def load_queue(path, fiction_id, chapter=None):
-    """Batches visible at this chapter, newest chapter first, with every pending proposal checked."""
-    with open_gate(path, fiction_id, chapter) as (conn, chapter):
-        batches = _rows(conn)
-    later = Index(load(path, fiction_id, chapter)) if batches else None
-    then = {}
-    for batch in batches:
-        if any(p["state"] == "pending" for p in batch["proposals"]):
-            n = batch["chapter"]
-            then[n] = then.get(n) or Index(load(path, fiction_id, n))
-            check(batch["proposals"], then[n], later)
-    return {"fiction_id": fiction_id, "chapter": chapter, "batches": batches[::-1]}
+def load_queue(path, fiction_id, chapter=None, batch_id=None, world=None):
+    """A summary of every batch visible at this chapter, and one batch in full.
+
+    That is the one asked for, or else the earliest with something to decide: chapters build on each other.
+    """
+    world = world or load(path, fiction_id, chapter)
+    with open_gate(path, fiction_id, world["chapter"]) as (conn, chapter):
+        batches = [dict(r) for r in conn.execute(
+            "SELECT id, chapter, extractor, origin, created_at FROM visible_batches ORDER BY chapter, id")]
+        counts = {}
+        for r in conn.execute("SELECT batch_id, state, count(*) AS n FROM visible_proposals GROUP BY 1, 2"):
+            counts.setdefault(r["batch_id"], {})[r["state"]] = r["n"]
+        for b in batches:
+            b["counts"] = counts.get(b["id"], {})
+        if batch_id is None:
+            batch_id = next((b["id"] for b in batches if "pending" in b["counts"]), None)
+        chosen = next((dict(b) for b in batches if b["id"] == batch_id), None)
+        if chosen:
+            chosen["proposals"] = _proposals(conn, batch_id)
+    linked = {}
+    if chosen:
+        check(chosen["proposals"], Index(load(path, fiction_id, chosen["chapter"])), Index(world))
+        wanted = {link["record"] for p in chosen["proposals"] for link in p["data"].get("links", ())
+                  if "record" in link}
+        linked = {a["id"]: a for e in world["entries"] for a in e["history"] if a["id"] in wanted}
+    return {"fiction_id": fiction_id, "chapter": chapter, "batches": batches, "batch": chosen,
+            "linked": linked}
 
 
-def _rows(conn):
-    batches = [dict(r) for r in conn.execute(
-        "SELECT id, chapter, extractor, origin, created_at FROM visible_batches ORDER BY chapter, id")]
+def _proposals(conn, batch_id):
     made = {}
-    for r in conn.execute("SELECT * FROM visible_results ORDER BY entity_id IS NULL, id"):
+    for r in conn.execute("SELECT r.* FROM visible_results r JOIN visible_proposals p ON p.id = r.proposal_id"
+                          " WHERE p.batch_id = ? ORDER BY r.entity_id IS NULL, r.id", (batch_id,)):
         made.setdefault(r["proposal_id"], r["entity_id"] or r["assertion_id"])
-    by_batch = {}
-    for r in conn.execute("SELECT * FROM visible_proposals ORDER BY id"):
+    proposals = []
+    for r in conn.execute("SELECT * FROM visible_proposals WHERE batch_id = ? ORDER BY id", (batch_id,)):
         p = {**dict(r), "data": json.loads(r["data"]), "made": made.get(r["id"])}
         if p["kind"] == "entity" and p["data"]["existing"] is not None:
             p["made"] = p["data"]["existing"]
-        by_batch.setdefault(p["batch_id"], []).append(p)
-    for batch in batches:
-        batch["proposals"] = by_batch.get(batch["id"], [])
-    return batches
+        proposals.append(p)
+    return proposals
 
 
 def processing(path, fiction_id, chapter=None):
-    """How far each visible chapter's knowledge has got: {number: "review" | "done" | "none"}.
+    """How far each visible chapter's knowledge has got. Separate from reading progress.
 
-    Separate from reading progress: a chapter can be read and never processed.
+    review: proposals are waiting. done: all decided, or marked by the reader. failed: the last
+    extraction did not work. waiting: has text or notes to extract from. empty: has neither.
     """
     with open_gate(path, fiction_id, chapter) as (conn, _):
-        rows = conn.execute(
-            """SELECT c.number, c.processed_at,
-                      count(DISTINCT b.id) AS batches, total(p.state = 'pending') AS pending
-               FROM visible_chapters c
-               LEFT JOIN visible_batches b ON b.chapter = c.number
-               LEFT JOIN visible_proposals p ON p.batch_id = b.id
-               GROUP BY c.number""").fetchall()
-    return {
-        "chapters": {r["number"]: "review" if r["pending"] else
-                     "done" if r["processed_at"] or r["batches"] else "none" for r in rows},
-        "to_review": int(sum(r["pending"] for r in rows)),
-    }
+        rows = conn.execute("SELECT number, processed_at, processing_error, body <> '' AS has_text"
+                            " FROM visible_chapters").fetchall()
+        written = {r[0] for r in conn.execute(
+            "SELECT chapter FROM visible_notes UNION SELECT chapter FROM visible_checkpoints WHERE recap <> ''")}
+        batches = {r["chapter"]: r["pending"] for r in conn.execute(
+            """SELECT b.chapter, total(p.state = 'pending') AS pending
+               FROM visible_batches b LEFT JOIN visible_proposals p ON p.batch_id = b.id GROUP BY 1""")}
+    states = {r["number"]: "review" if batches.get(r["number"]) else
+              "done" if r["processed_at"] or r["number"] in batches else
+              "failed" if r["processing_error"] else
+              "waiting" if r["has_text"] or r["number"] in written else "empty" for r in rows}
+    return {"chapters": states, "to_review": int(sum(batches.values()))}
 
 
 # Importing
@@ -129,6 +142,7 @@ def edit(conn, path, fiction_id, proposal_id, changes):
     data = fmt.clean(p["kind"], {**json.loads(p["data"]), **changes}, p["chapter"])
     # Other worlds and unread chapters are equally unknown here, so the message cannot tell them apart.
     index = Index(load(path, fiction_id))
+    index.follow(data)
     entries = [ref["id"] for ref in (data.get("subject"), data.get("object")) if ref and "id" in ref]
     entries += [data["existing"]] if data.get("existing") is not None else []
     records = [link["record"] for link in data.get("links", ()) if "record" in link]
@@ -156,9 +170,10 @@ def accept(conn, path, fiction_id, ids):
         raise Invalid("Accept proposals from one batch at a time.")
     batch_id, chapter = chosen[0]["batch_id"], chosen[0]["chapter"]
     with open_gate(path, fiction_id) as (gate, _):
-        batch = next(b for b in _rows(gate) if b["id"] == batch_id)
+        origin = gate.execute("SELECT origin FROM visible_batches WHERE id = ?", (batch_id,)).fetchone()[0]
+        proposals = _proposals(gate, batch_id)
     index = Index(load(path, fiction_id, chapter))
-    proposals = check(batch["proposals"], index, index)
+    check(proposals, index, index)
     ids = set(ids)
     selected = [p for p in proposals if p["id"] in ids]
 
@@ -174,9 +189,9 @@ def accept(conn, path, fiction_id, ids):
     try:
         for p in sorted(selected, key=lambda p: p["kind"] != "entity"):  # Entities first; stable.
             if p["kind"] == "entity":
-                entities[p["key"]] = _accept_entity(conn, fiction_id, batch["origin"], p, index)
+                entities[p["key"]] = _accept_entity(conn, fiction_id, origin, p, index)
             else:
-                assertions[p["key"]] = _accept_record(conn, fiction_id, batch["origin"], p, entities)
+                assertions[p["key"]] = _accept_record(conn, fiction_id, origin, p, entities)
         for p in selected:
             for link in p["data"].get("links", ()):
                 target = link["record"] if "record" in link else assertions[link["key"]]

@@ -8,16 +8,22 @@ const EFFECT = { changed: "No longer true", corrected: "Was never true", conflic
 const DECIDED = { accepted: "Accepted", rejected: "Rejected", reversed: "Reversed" };
 
 export function reviewView(ctx) {
-  const { batches } = ctx.queue;
-  const waiting = (b) => b.proposals.filter((p) => p.state === "pending").length;
-  const open = batches.filter(waiting), done = batches.filter((b) => !waiting(b));
+  const { batches, batch } = ctx.view;
+  const waiting = batches.filter((b) => b.counts.pending);
+  const at = batches.findIndex((b) => b.id === batch?.id);
+  const step = (b, label) => b && h("a", { href: ctx.href("review", b.id) }, label);
   return h("div", { class: "review" },
     h("header", { class: "page-head" }, h("h1", {}, "Review"),
       h("p", { class: "muted" }, "Suggestions from extraction. Nothing here is in your codex until you accept it, and accepted records stay unverified until you check them.")),
     !batches.length && h("p", { class: "empty" }, "Nothing to review. Open a chapter and choose Extract knowledge. ", h("a", { href: ctx.href("chapters") }, "Go to chapters")),
-    open.map((b) => batchSection(ctx, b)),
-    done.length > 0 && h("section", {}, h("h2", {}, "Reviewed"), done.map((b) => h("details", { class: "batch", open: b.id === ctx.entryId },
-      h("summary", {}, batchTitle(ctx, b), h("span", { class: "muted" }, ` ${tally(b)}`)), batchBody(ctx, b)))));
+    batches.length > 0 && h("div", { class: "row" },
+      h("select", { "aria-label": "Choose a batch", onchange: (e) => { if (e.target.value) location.hash = ctx.href("review", e.target.value); } },
+        !batch && h("option", { value: "" }, "Everything is reviewed. Choose a batch to look back."),
+        batches.map((b) => h("option", { value: b.id, selected: b.id === batch?.id }, `${batchTitle(ctx, b)}, ${tally(b)}`))),
+      h("span", { class: "muted" }, waiting.length ? `${waiting.length} ${waiting.length === 1 ? "batch" : "batches"} to decide` : ""), h("span", { class: "grow" }),
+      batch && [step(batches[at - 1], "Previous"), step(batches[at + 1], "Next")]),
+    batch && h("section", { class: "batch" }, h("h2", {}, h("a", { href: ctx.href("chapters", batch.chapter) }, batchTitle(ctx, batch))), batchBody(ctx, batch)),
+    batch && !batch.counts.pending && waiting.length > 0 && h("p", {}, h("a", { class: "button primary", href: ctx.href("review", waiting[0].id) }, `Review chapter ${waiting[0].chapter} next`)));
 }
 
 function batchTitle(ctx, batch) {
@@ -25,16 +31,16 @@ function batchTitle(ctx, batch) {
   return `Chapter ${batch.chapter}${title ? `: ${title}` : ""}`;
 }
 
-const tally = (batch) => Object.entries(DECIDED).map(([state, label]) => [batch.proposals.filter((p) => p.state === state).length, label.toLowerCase()])
-  .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(", ");
-
-const batchSection = (ctx, batch) => h("section", { class: "batch" }, h("h2", {}, batchTitle(ctx, batch)), batchBody(ctx, batch));
+const tally = (batch) => Object.entries({ pending: "to review", ...DECIDED }).filter(([state]) => batch.counts[state])
+  .map(([state, label]) => `${batch.counts[state]} ${label.toLowerCase()}`).join(", ");
 
 function decide(ctx, action, ids, message) {
   return attempt(async () => {
     await api("POST", `/fictions/${ctx.fiction.id}/proposals/${action}`, { ids });
     if (message) toast(message);
-    ctx.reload();
+    // Stay on this batch, so what was just decided can still be changed.
+    const here = ctx.href("review", ctx.view.batch.id);
+    if (location.hash === here) ctx.reload(); else location.hash = here;
   });
 }
 
@@ -70,8 +76,6 @@ function nameOf(ctx, batch, ref) {
   return `“${ref.name}”`;
 }
 
-const allRecords = (ctx) => new Map(ctx.world.entries.flatMap((e) => e.history).map((a) => [a.id, a]));
-
 function sentence(ctx, batch, p) {
   const d = p.data, who = (ref) => h("strong", {}, nameOf(ctx, batch, ref));
   if (p.kind === "entity") {
@@ -92,7 +96,7 @@ function plain(ctx, batch, p) {
 
 function targetText(ctx, batch, link) {
   if (link.key) { const p = batch.proposals.find((o) => o.key === link.key); return p ? plain(ctx, batch, p) : "a missing record"; }
-  const a = allRecords(ctx).get(link.record);
+  const a = batch.linked?.[link.record] ?? ctx.view.linked?.[link.record];
   return a ? describe(ctx.world, a) : "a record no longer in the codex";
 }
 
@@ -149,14 +153,19 @@ function settle(ctx, batch, p, field, change) {
   return h("p", {}, select);
 }
 
-function editForm(ctx, batch, p) {
+async function editForm(ctx, batch, p) {
+  // Offer the records of whoever this is about. After changing that, save and edit again.
+  let about = [];
+  if (p.data.subject?.id) {
+    try { about = (await ctx.entry(p.data.subject.id))?.history ?? []; } catch (problem) { toast(problem.message); return; }
+  }
   const d = p.data, entries = choices(ctx, batch), pick = [{ group: "Choose", options: [["", "Choose an entry"]] }, ...entries];
-  const records = [...allRecords(ctx).values()].filter((a) => a.known_from <= batch.chapter && a.kind !== "name");
+  const records = about.filter((a) => a.state === "current" && a.known_from <= batch.chapter && a.kind !== "name");
   const siblings = batch.proposals.filter((o) => o.id !== p.id && !["entity", "name"].includes(o.kind) && ["pending", "accepted"].includes(o.state));
   const links = d.links ?? [];
   const canLink = !["entity", "name"].includes(p.kind);
   const targets = [["", "None"], ...siblings.map((o) => [`key:${o.key}`, `This batch: ${plain(ctx, batch, o).slice(0, 80)}`]),
-    ...records.map((a) => [`record:${a.id}`, `${ctx.world.own_names[a.subject_id] ?? ""} · ${describe(ctx.world, a)}`.slice(0, 100)])];
+    ...records.map((a) => [`record:${a.id}`, `${describe(ctx.world, a)}`.slice(0, 100)])];
   const met = entries.find((g) => g.group === "In the codex")?.options.map(([v, l]) => [v.slice(3), l]) ?? [];
   openForm({
     title: "Edit proposal", submit: "Save changes",

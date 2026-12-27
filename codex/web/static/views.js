@@ -2,9 +2,9 @@
 
 import { ago, api, attempt, h, toast } from "./dom.js";
 import { KINDS, assertionForm, describe, entryForm, noteForm, remove } from "./forms.js";
-import { graph } from "./graph.js";
+import { choose, graph } from "./graph.js";
 
-const entryOf = (ctx, id) => ctx.world.entries.find((e) => e.id === id || e.merged_ids.includes(id));
+const entryOf = (ctx, id) => ctx.world.byId.get(id);
 const ch = (n) => h("span", { class: "ch", title: `Chapter ${n}` }, `ch ${n}`);
 const empty = (...text) => h("p", { class: "empty" }, ...text);
 
@@ -38,8 +38,6 @@ function sentence(ctx, a, about) {
   return about ? [entryLink(ctx, a.subject), " · ", ...text] : text;
 }
 
-const gist = (entry) => (entry.facts.find((f) => f.predicate === "description") ?? entry.facts[0])?.value ?? "";
-
 function section(title, ...content) {
   return h("section", {}, h("h2", {}, title), ...content);
 }
@@ -47,11 +45,11 @@ function section(title, ...content) {
 // Refresher
 
 export function refresherView(ctx) {
-  const { world, fiction } = ctx, r = world.refresher;
-  if (!world.entries.length && !world.notes.length) return firstSteps(ctx);
+  const { world, fiction } = ctx, r = ctx.view;
+  if (!world.entries.length && !world.has_notes) return firstSteps(ctx);
   const entries = (ids) => ids.map((id) => entryOf(ctx, id));
   const list = (ids) => h("ul", { class: "gists" }, entries(ids).map((e) =>
-    h("li", {}, h("a", { href: ctx.href("codex", e.id) }, e.name), h("p", {}, gist(e)))));
+    h("li", {}, h("a", { href: ctx.href("codex", e.id) }, e.name), h("p", {}, e.gist))));
   const people = entries(r.characters);
   const finished = world.chapters.find((c) => c.number === fiction.current_chapter)?.title;
 
@@ -63,15 +61,15 @@ export function refresherView(ctx) {
     h("div", { class: "columns" },
       h("div", {},
         section(r.since > 0 ? `Since chapter ${r.since}` : "So far",
-          r.developments.length ? r.developments.map((d) => chapterBlock(ctx, d.chapter, d.records)) : empty("Nothing new was recorded in these chapters.")),
+          r.developments.length ? r.developments.map((d) => chapterBlock(ctx, d.chapter, d.records, d.more)) : empty("Nothing new was recorded in these chapters.")),
         r.relationships.length > 0 && section("How things stand", h("ul", { class: "plain" },
           r.relationships.map((a) => h("li", {}, sentence(ctx, a)))))),
       h("div", {},
         people.length > 0 && section("People to remember", h("ul", { class: "gists" }, people.map((e) =>
           h("li", {}, h("a", { href: ctx.href("codex", e.id) }, e.name),
             e.aliases.length > 0 && h("span", { class: "muted" }, ` also ${e.aliases.join(", ")}`),
-            h("p", {}, gist(e)))))),
-        section("Open mysteries", r.mysteries.length ? list(r.mysteries) : empty("No open mysteries recorded.")),
+            h("p", {}, e.gist))))),
+        section("Open mysteries", r.mysteries.length ? [list(r.mysteries), r.more_mysteries > 0 && h("p", { class: "muted" }, h("a", { href: ctx.href("codex") }, `and ${r.more_mysteries} more in the codex`))] : empty("No open mysteries recorded.")),
         r.theories.length > 0 && section("Your theories", h("ul", { class: "plain" }, r.theories.map((a) => h("li", {}, sentence(ctx, a, true), " ", ch(a.known_from))))),
         r.mechanics.length > 0 && section("How this world works", list(r.mechanics)),
         r.notes.length > 0 && section("Your notes", noteList(ctx, r.notes)))));
@@ -84,11 +82,12 @@ function firstSteps(ctx) {
     h("button", { class: "primary", onclick: () => entryForm(ctx) }, "Add the first entry"));
 }
 
-function chapterBlock(ctx, number, records) {
+function chapterBlock(ctx, number, records, more = 0) {
   const title = ctx.world.chapters.find((c) => c.number === number)?.title;
   return h("div", { class: "chapter-block" },
     h("h3", {}, `Chapter ${number}`, title && h("span", { class: "muted" }, ` ${title}`)),
-    h("ul", { class: "plain" }, records.map((a) => h("li", { class: a.supersedes.length ? "turn" : "" }, eventOr(ctx, a)))));
+    h("ul", { class: "plain" }, records.map((a) => h("li", { class: a.supersedes.length ? "turn" : "" }, eventOr(ctx, a)))),
+    more > 0 && h("p", { class: "muted" }, h("a", { href: ctx.href("timeline") }, `and ${more} more`)));
 }
 
 function eventOr(ctx, a) {
@@ -99,12 +98,18 @@ function eventOr(ctx, a) {
 
 // Codex
 
-let kindFilter = "all";
+let kindFilter = "all", nameFilter = "";
+
+const matches = (e) => [e.name, ...e.aliases].join("\n").toLowerCase().includes(nameFilter.trim().toLowerCase());
+function narrow(list) {
+  list.querySelectorAll("li").forEach((li) => { li.hidden = !li.dataset.names.includes(nameFilter.trim().toLowerCase()); });
+  list.querySelectorAll(".group").forEach((g) => { g.hidden = !g.querySelector("li:not([hidden])"); });
+}
 
 export function codexView(ctx) {
   const { world } = ctx;
   if (!world.entries.length) return firstSteps(ctx);
-  const entry = ctx.entryId ? entryOf(ctx, ctx.entryId) : null;
+  const entry = ctx.view;
   const present = Object.keys(KINDS).filter((k) => world.entries.some((e) => e.kind === k));
   if (kindFilter !== "all" && !present.includes(kindFilter)) kindFilter = "all";
   const shown = present.filter((k) => kindFilter === "all" || k === kindFilter);
@@ -116,19 +121,21 @@ export function codexView(ctx) {
           h("option", { value: "all" }, "Everything"),
           present.map((k) => h("option", { value: k, selected: k === kindFilter }, KINDS[k][1]))),
         h("button", { class: "primary", onclick: () => entryForm(ctx) }, "New entry")),
+      world.entries.length > 12 && h("input", { type: "search", placeholder: "Filter entries", "aria-label": "Filter entries by name", value: nameFilter,
+        oninput: (e) => { nameFilter = e.target.value; narrow(e.target.closest("aside")); } }),
       shown.map((k) => h("div", { class: "group" }, h("h2", {}, KINDS[k][1]),
         h("ul", {}, world.entries.filter((e) => e.kind === k).map((e) =>
-          h("li", {}, h("a", { href: ctx.href("codex", e.id), "aria-current": entry?.id === e.id && "page" }, e.name,
+          h("li", { "data-names": [e.name, ...e.aliases].join("\n").toLowerCase(), hidden: !matches(e) }, h("a", { href: ctx.href("codex", e.id), "aria-current": entry?.id === e.id && "page" }, e.name,
             e.resolved && h("span", { class: "mark ok" }, "solved")))))))),
     h("article", {}, entry ? entryPage(ctx, entry)
       : empty(ctx.entryId ? `You have not met this entry by chapter ${world.chapter}.` : "Choose an entry to read what you know about it.")));
 }
 
 function entryPage(ctx, entry) {
-  const { world } = ctx;
-  const ties = world.relationships.filter((a) => a.subject === entry.id || a.object === entry.id);
-  const theories = world.theories.filter((a) => (a.subject === entry.id || a.object === entry.id) && a.state === "current");
-  const notes = world.notes.filter((n) => n.entry === entry.id);
+  const current = entry.history.filter((a) => a.state === "current"), known = current.filter((a) => a.basis !== "theory");
+  const facts = known.filter((a) => a.kind === "fact"), theories = current.filter((a) => a.basis === "theory");
+  const ties = known.filter((a) => a.kind === "relationship" && a.subject !== a.object);
+  const { notes } = entry;
   const add = (type) => () => assertionForm(ctx, entry, type);
   const line = (a) => h("li", { class: "record" }, h("div", {}, sentence(ctx, a), "\u00a0", marks(a), a.source_note && h("q", {}, a.source_note.replace(/^[“"]|[”"]$/g, ""))), ch(a.known_from), tools(ctx, entry, a));
 
@@ -146,7 +153,7 @@ function entryPage(ctx, entry) {
           h("button", { onclick: add("identity") }, "Reveal identity"),
           h("button", { onclick: () => entryForm(ctx, entry) }, "Edit entry"),
           h("button", { class: "danger", onclick: () => remove(ctx, "entries", entry.id, entry.name) }, "Delete entry"))))),
-    section("What you know", entry.facts.length ? h("ul", { class: "records" }, entry.facts.map(line)) : empty("No facts recorded yet.")),
+    section("What you know", facts.length ? h("ul", { class: "records" }, facts.map(line)) : empty("No facts recorded yet.")),
     ties.length > 0 && section("Relationships", h("ul", { class: "records" }, ties.map(line))),
     theories.length > 0 && section("Theories", h("ul", { class: "records" }, theories.map(line))),
     notes.length > 0 && section("Your notes", noteList(ctx, notes)),
@@ -167,8 +174,8 @@ function tools(ctx, entry, a) {
   const type = a.basis === "theory" && a.kind === "fact" ? "theory" : a.kind;
   // Editing happens from the record's own side, so "A mentors B" is never reversed.
   const owner = entryOf(ctx, a.subject);
-  const records = new Map(ctx.world.entries.flatMap((e) => e.history).map((x) => [x.id, x]));
-  const linked = [...a.supersedes, ...a.conflicts_with].filter((id) => records.has(id));
+  const { linked } = ctx.view;
+  const others = [...a.supersedes, ...a.conflicts_with].filter((id) => linked[id]);
   const unlink = async (id) => {
     const path = (x, y) => `/fictions/${ctx.fiction.id}/assertions/${x}/links/${y}`;
     try {
@@ -185,7 +192,7 @@ function tools(ctx, entry, a) {
     }) }, "Mark verified"),
     a.kind !== "name" && a.kind !== "identity" && a.state === "current" &&
       h("button", { onclick: () => assertionForm(ctx, owner, a.kind, null, a) }, "Replace from a later chapter"),
-    linked.map((id) => h("button", { onclick: () => unlink(id) }, `Unlink from “${describe(ctx.world, records.get(id)).slice(0, 40)}”`)),
+    others.map((id) => h("button", { onclick: () => unlink(id) }, `Unlink from “${describe(ctx.world, linked[id]).slice(0, 40)}”`)),
     h("button", { class: "danger", onclick: () => remove(ctx, "assertions", a.id, "record") }, "Delete")));
 }
 
@@ -198,57 +205,67 @@ function noteList(ctx, notes) {
 
 // Relationships
 
+const LISTED = 100;
+
 export function relationshipsView(ctx) {
-  const { world } = ctx;
+  const { world } = ctx, { relationships } = ctx.view;
   const panel = h("div", { class: "graph-panel", "aria-live": "polite" });
-  const show = (id) => {
-    const ties = id ? world.relationships.filter((a) => a.subject === id || a.object === id) : world.relationships;
+  const picture = h("div", {});
+  const about = h("p", { class: "muted" });
+  const met = new Set(relationships.flatMap((a) => [a.subject, a.object]));
+
+  const list = (id, all) => {
+    const ties = id ? relationships.filter((a) => a.subject === id || a.object === id) : relationships;
     panel.replaceChildren(
       h("h2", {}, id ? entryLink(ctx, id) : "All current relationships"),
-      h("ul", { class: "plain" }, ties.map((a) => h("li", {}, sentence(ctx, a), " ", ch(a.known_from)))));
+      h("ul", { class: "plain" }, (all ? ties : ties.slice(0, LISTED)).map((a) => h("li", {}, sentence(ctx, a), " ", ch(a.known_from)))),
+      ...(ties.length > LISTED && !all ? [h("button", { onclick: () => list(id, true) }, `Show all ${ties.length}`)] : []));
   };
-  show(null);
-  const drawing = graph(world.entries, world.relationships, show);
+  // focus: the entry the picture is drawn around, when there are too many to draw at once.
+  const draw = (focus) => {
+    const { nodes, total } = choose(world.entries, relationships, focus);
+    about.textContent = nodes.length === total ? "Select someone to see only their ties; drag to rearrange."
+      : focus ? `${world.byId.get(focus).name} and the ${nodes.length - 1} most connected of their ties.`
+        : `The ${nodes.length} most connected of ${total}. Choose someone to see the picture around them.`;
+    picture.replaceChildren(graph(nodes, relationships, (id) => list(id ?? focus)));
+    list(focus);
+  };
+  if (met.size) draw(null);
+  const names = new Map(world.entries.filter((e) => met.has(e.id)).map((e) => [e.name.toLowerCase(), e.id]));
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Relationships"),
-      h("p", { class: "muted" }, `As they stand at chapter ${world.chapter}. Select someone to see only their ties; drag to rearrange.`)),
-    drawing ? [h("div", { class: "graph-layout" }, drawing, panel),
+      h("p", { class: "muted" }, `As they stand at chapter ${world.chapter}.`), about,
+      met.size > 12 && h("div", { class: "row" },
+        h("input", { list: "graph-names", placeholder: "Show ties around…", "aria-label": "Show ties around", autocomplete: "off",
+          oninput: (e) => { const id = names.get(e.target.value.trim().toLowerCase()); if (id || !e.target.value) draw(id ?? null); } }),
+        h("datalist", { id: "graph-names" }, world.entries.filter((e) => met.has(e.id)).map((e) => h("option", { value: e.name }))))),
+    met.size ? [h("div", { class: "graph-layout" }, picture, panel),
       h("p", { class: "legend muted" }, h("i", { class: "circle" }), "Character ", h("i", { class: "square" }), "Faction ", h("i", { class: "diamond" }), "Location ", h("i", { class: "dot" }), "Other")]
       : empty("No relationships are known at this chapter. Add one from an entry in the codex."));
 }
 
 // Timeline
 
-let everything = false;
-
 export function timelineView(ctx) {
-  const { world } = ctx;
-  const byChapter = new Map();
-  const seen = new Set();
-  for (const entry of world.entries) for (const a of entry.history) {
-    if (seen.has(a.id) || a.basis === "theory") continue;
-    seen.add(a.id);
-    const isEvent = entryOf(ctx, a.subject).kind === "event" && a.kind === "name";
-    if (!everything && !isEvent && !a.supersedes.length && a.kind !== "identity") continue;
-    if (!byChapter.has(a.known_from)) byChapter.set(a.known_from, []);
-    byChapter.get(a.known_from).push(a);
-  }
-  const chapters = [...byChapter.keys()].sort((a, b) => a - b);
+  const { chapters, earlier } = ctx.view, { all, before } = ctx.extras;
+  const ask = (more) => ctx.ask(Object.fromEntries(Object.entries({ all, before, ...more }).filter(([, v]) => v)));
   return h("div", { class: "timeline" },
     h("header", { class: "page-head" }, h("h1", {}, "Timeline"),
       h("div", { class: "row" }, h("p", { class: "muted" }, "In the order you learned it."),
         h("span", { class: "grow" }),
-        h("select", { "aria-label": "Detail", onchange: (e) => { everything = e.target.value === "all"; ctx.render(); } },
-          h("option", { value: "key" }, "Events and turning points"),
-          h("option", { value: "all", selected: everything }, "Everything learned")))),
-    chapters.length ? chapters.map((n) => chapterBlock(ctx, n, byChapter.get(n).sort((a, b) => a.id - b.id)))
+        h("select", { "aria-label": "Detail", onchange: (e) => ask({ all: e.target.value, before: null }) },
+          h("option", { value: "" }, "Events and turning points"),
+          h("option", { value: "1", selected: Boolean(all) }, "Everything learned"))),
+      h("div", { class: "row" }, earlier && h("button", { onclick: () => ask({ before: chapters[0].chapter }) }, `Before chapter ${chapters[0].chapter}`),
+        before && h("button", { onclick: () => ask({ before: null }) }, "Latest"))),
+    chapters.length ? chapters.map((c) => chapterBlock(ctx, c.chapter, c.records))
       : empty("No events are known at this chapter."));
 }
 
 // Theories and notes
 
 export function thoughtsView(ctx) {
-  const { theories, notes } = ctx.world;
+  const { theories, notes } = ctx.view;
   const fate = { current: "Still open", changed: "No longer applies", corrected: "Disproved" };
   return h("div", { class: "columns" },
     section("Theories", theories.length ? h("ul", { class: "records" }, theories.map((a) =>

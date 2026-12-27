@@ -11,35 +11,61 @@ from pathlib import Path
 
 from .db import Invalid, NotFound
 
+# An entry may include duplicates recorded by mistake (entities.same_as). It is met when the first of
+# them is, and every record is shown as being about the entry that was kept.
 VIEWS = {
     "visible_chapters": """
-        SELECT c.number, c.title, c.body, c.source_url, c.processed_at
+        SELECT c.number, c.title, c.body, c.source_url, c.processed_at, c.processing_error
         FROM main.chapters c JOIN temp.scope s
           ON c.fiction_id = s.fiction_id AND c.number <= s.chapter""",
     "visible_entities": """
-        SELECT e.id, e.kind, e.introduced_in
-        FROM main.entities e JOIN temp.scope s
-          ON e.fiction_id = s.fiction_id AND e.introduced_in <= s.chapter
-        WHERE e.deleted_at IS NULL""",
+        SELECT e.id, e.kind, coalesce(
+                   (SELECT min(d.introduced_in, e.introduced_in) FROM main.entities d
+                    WHERE d.same_as = e.id AND d.deleted_at IS NULL
+                    ORDER BY d.introduced_in LIMIT 1), e.introduced_in) AS introduced_in
+        FROM main.entities e JOIN temp.scope s ON e.fiction_id = s.fiction_id
+        WHERE e.same_as IS NULL AND e.deleted_at IS NULL
+          AND (e.introduced_in <= s.chapter OR EXISTS (
+               SELECT 1 FROM main.entities d WHERE d.same_as = e.id AND d.deleted_at IS NULL
+                 AND d.introduced_in <= s.chapter))""",
+    "visible_duplicates": """
+        SELECT d.id, d.same_as AS entry_id, d.introduced_in
+        FROM main.entities d JOIN temp.scope s
+          ON d.fiction_id = s.fiction_id AND d.introduced_in <= s.chapter
+        WHERE d.deleted_at IS NULL AND d.same_as IN (SELECT id FROM temp.visible_entities)""",
     "visible_assertions": """
-        SELECT a.id, a.kind, a.subject_id, a.predicate, a.value, a.object_id, a.known_from,
-               a.basis, a.status, a.origin, a.source_note
+        SELECT a.id, a.kind, coalesce(x.same_as, x.id) AS subject_id,
+               CASE WHEN a.kind = 'name' AND x.same_as IS NOT NULL THEN 'alias' ELSE a.predicate END
+                   AS predicate,
+               a.value, coalesce(y.same_as, y.id) AS object_id, a.known_from,
+               a.basis, a.status, a.origin, a.source_note,
+               x.same_as IS NOT NULL AS from_duplicate
         FROM main.assertions a JOIN temp.scope s
           ON a.fiction_id = s.fiction_id AND a.known_from <= s.chapter
+        JOIN main.entities x ON x.id = a.subject_id AND x.deleted_at IS NULL
+        LEFT JOIN main.entities y ON y.id = a.object_id AND y.deleted_at IS NULL
         WHERE a.deleted_at IS NULL
-          AND a.subject_id IN (SELECT id FROM temp.visible_entities)
-          AND (a.object_id IS NULL OR a.object_id IN (SELECT id FROM temp.visible_entities))""",
+          AND +coalesce(x.same_as, x.id) IN (SELECT id FROM temp.visible_entities)
+          AND (a.object_id IS NULL
+               OR +coalesce(y.same_as, y.id) IN (SELECT id FROM temp.visible_entities))""",
+    # The unary + keeps SQLite from running the inner view once per link: 20 ms instead of 10 s.
     "visible_links": """
         SELECT l.source_id, l.target_id, l.mode
-        FROM main.assertion_links l
-        WHERE l.source_id IN (SELECT id FROM temp.visible_assertions)
-          AND l.target_id IN (SELECT id FROM temp.visible_assertions)""",
+        FROM main.assertion_links l JOIN temp.scope s ON l.fiction_id = s.fiction_id
+        WHERE +l.source_id IN (SELECT id FROM temp.visible_assertions)
+          AND +l.target_id IN (SELECT id FROM temp.visible_assertions)""",
+    "visible_checkpoints": """
+        SELECT c.chapter, c.since, c.recap
+        FROM main.checkpoints c JOIN temp.scope s
+          ON c.fiction_id = s.fiction_id AND c.chapter <= s.chapter""",
     "visible_notes": """
-        SELECT n.id, n.entity_id, n.chapter, n.body, n.created_at
+        SELECT n.id, coalesce(e.same_as, e.id) AS entity_id, n.chapter, n.body, n.created_at
         FROM main.notes n JOIN temp.scope s
           ON n.fiction_id = s.fiction_id AND n.chapter <= s.chapter
+        LEFT JOIN main.entities e ON e.id = n.entity_id AND e.deleted_at IS NULL
         WHERE n.deleted_at IS NULL
-          AND (n.entity_id IS NULL OR n.entity_id IN (SELECT id FROM temp.visible_entities))""",
+          AND (n.entity_id IS NULL
+               OR +coalesce(e.same_as, e.id) IN (SELECT id FROM temp.visible_entities))""",
     # The review queue. Candidates only: knowledge.py must never read these.
     "visible_batches": """
         SELECT b.id, b.chapter, b.extractor, b.origin, b.fingerprint, b.created_at

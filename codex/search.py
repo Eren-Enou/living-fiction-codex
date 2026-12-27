@@ -5,12 +5,17 @@ import unicodedata
 
 def fold(value):
     """Ignore case and accents."""
+    if value.isascii():  # Almost all text, and many times faster.
+        return value.lower()
     decomposed = unicodedata.normalize("NFKD", value.casefold())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
-def search(world, query, limit=30):
-    """Entries, chapters and notes containing every word of the query."""
+def search(world, query, texts=None, limit=30):
+    """Entries, chapters and notes containing every word of the query.
+
+    `texts` comes from knowledge.chapter_texts at the same chapter.
+    """
     words = fold(query).split()
     if not words:
         return []
@@ -37,10 +42,12 @@ def search(world, query, limit=30):
             "matches": _matching(records, words),
         }))
     for c in world["chapters"]:
-        if all(w in fold(f"{c['title']} {c['body']}") for w in words):
+        body = (texts or {}).get(c["number"], "")
+        text = fold(f"{c['title']} {body}")
+        if all(w in text for w in words):
             results.append((3, f"{c['number']:09}", {
                 "type": "chapter", "id": c["number"], "name": c["title"] or f"Chapter {c['number']}",
-                "kind": "chapter", "matches": _matching([("text", c["body"], c["number"])], words)}))
+                "kind": "chapter", "matches": _matching([("text", body, c["number"])], words)}))
     for label, body, chapter in notes.get(None, []):
         if all(w in fold(body) for w in words):
             results.append((4, f"{chapter:09}", {

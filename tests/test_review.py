@@ -6,7 +6,7 @@ from codex import authoring, library, proposals
 from codex.db import Invalid, NotFound
 from codex.refresher import refresher
 from codex.search import search
-from tests.support import WorldCase, find
+from tests.support import WorldCase, find, full_batches
 from tests.test_extraction import document
 
 TABLES = ("entities", "assertions", "assertion_links", "proposals", "proposal_results", "batches", "chapters")
@@ -24,7 +24,7 @@ class ReviewCase(WorldCase):
                                              document(chapter, **sections), "test", "ai")[0]
 
     def batch(self, batch_id=None, chapter=None):
-        batches = proposals.load_queue(self.path, self.fiction, chapter)["batches"]
+        batches = full_batches(self.path, self.fiction, chapter)
         return next(b for b in batches if batch_id in (None, b["id"]))
 
     def by_key(self, batch_id=None):
@@ -357,7 +357,7 @@ class Recording(WorldCase):
             authoring.record_chapter(self.conn, self.fiction, 101, {"title": "Unfinished"})
         self.assertEqual(library.get_fiction(self.conn, self.fiction)["current_chapter"], 100)
         state = lambda: proposals.processing(self.path, self.fiction)["chapters"]
-        self.assertEqual(state(), {50: "none"})
+        self.assertEqual(state(), {50: "empty"})
         with self.conn:
             authoring.set_chapter(self.conn, self.fiction, 50, {"processed": True})
         self.assertEqual(state(), {50: "done"})

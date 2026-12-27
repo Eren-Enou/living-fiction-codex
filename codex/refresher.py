@@ -3,6 +3,8 @@
 from collections import Counter
 
 MECHANICS = ("power", "species", "term", "item")
+# A refresher is read in a minute or two. What is left out is counted, and is a click away.
+PER_CHAPTER, LISTED = 6, 10
 
 
 def refresher(world, window=None, cast_size=8):
@@ -37,6 +39,7 @@ def refresher(world, window=None, cast_size=8):
                 continue
             developments.setdefault(a["known_from"], []).append(a)
 
+    mysteries = [e["id"] for e in ranked if e["kind"] == "mystery" and not e["resolved"]]
     return {
         "chapter": chapter,
         "since": since,
@@ -44,12 +47,19 @@ def refresher(world, window=None, cast_size=8):
         "new_entries": [e["id"] for e in ranked if e["introduced_in"] >= since
                         and e["kind"] != "event"],
         "developments": [
-            {"chapter": n, "records": sorted(developments[n], key=lambda a: a["id"])}
+            {"chapter": n, "more": max(len(developments[n]) - PER_CHAPTER, 0),
+             "records": sorted(sorted(developments[n], key=_turn)[:PER_CHAPTER], key=lambda a: a["id"])}
             for n in sorted(developments, reverse=True)],
         "relationships": [a for a in world["relationships"]
-                          if a["subject"] in cast or a["object"] in cast],
-        "mysteries": [e["id"] for e in ranked if e["kind"] == "mystery" and not e["resolved"]],
-        "mechanics": [e["id"] for e in ranked if e["kind"] in MECHANICS],
-        "theories": [a for a in world["theories"] if a["state"] == "current"],
-        "notes": world["notes"][::-1][:10],
+                          if a["subject"] in cast or a["object"] in cast][-LISTED:],
+        "mysteries": mysteries[:LISTED],
+        "more_mysteries": max(len(mysteries) - LISTED, 0),
+        "mechanics": [e["id"] for e in ranked if e["kind"] in MECHANICS][:LISTED],
+        "theories": [a for a in world["theories"] if a["state"] == "current"][-LISTED:],
+        "notes": world["notes"][::-1][:5],
     }
+
+
+def _turn(a):
+    """Turning points first; otherwise the order given, which starts with the most active entries."""
+    return not (a["supersedes"] or a["kind"] == "identity")

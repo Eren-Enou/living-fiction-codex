@@ -12,7 +12,8 @@ const root = document.getElementById("app");
 const TABS = {
   refresher: ["Refresher", refresherView], codex: ["Codex", codexView],
   relationships: ["Relationships", relationshipsView], timeline: ["Timeline", timelineView],
-  review: ["Review", reviewView],   thoughts: ["Theories and notes", thoughtsView], chapters: ["Chapters", chaptersView],
+  review: ["Review", reviewView],
+  thoughts: ["Theories and notes", thoughtsView], chapters: ["Chapters", chaptersView],
 };
 // Every world gets its own colour, spread around the wheel.
 const hue = (id) => (60 + id * 137.5) % 360;
@@ -32,6 +33,22 @@ function route() {
 const link = (id, tab, entry, chapter) =>
   `#/world/${id}/${tab}${entry === null || entry === undefined ? "" : `/${entry}`}${chapter === null || chapter === undefined ? "" : `?ch=${chapter}`}`;
 
+// Which records the server sends along with the overview of the world.
+const viewOf = ({ tab, entryId }) => ({
+  codex: entryId === null ? {} : { view: "entry", id: entryId },
+  chapters: entryId === null ? {} : { view: "chapter", id: entryId },
+  review: { view: "review", ...(entryId === null ? {} : { id: entryId }) },
+}[tab] ?? { view: tab });
+// Further choices within one tab, such as a page of the timeline. Forgotten on leaving it.
+let extras = {}, extrasFor = "";
+
+// Entries by every id they have had, so records can be labelled without searching.
+function index(world) {
+  world.byId = new Map();
+  for (const e of world.entries) for (const i of [e.id, ...e.merged_ids]) world.byId.set(i, e);
+  return world;
+}
+
 // Leaving a world or chapter takes everything that belonged to it off the screen.
 function clear({ fiction }) {
   document.querySelectorAll("dialog").forEach((dialog) => dialog.remove());
@@ -44,14 +61,9 @@ const page = guarded({
   clear,
   async load({ fiction: id, chapter, at }) {
     if (id === null) return { fictions: await api("GET", "/fictions") };
-    const query = chapter === null ? "" : `?chapter=${chapter}`;
-    const [fiction, world, queue] = await Promise.all([
-      api("GET", `/fictions/${id}`), api("GET", `/fictions/${id}/world${query}`),
-      ["review", "chapters"].includes(at.tab) ? api("GET", `/fictions/${id}/review${query}`) : null]);
-    if (queue && (queue.fiction_id !== world.fiction_id || queue.chapter !== world.chapter)) {
-      throw new Error("Your progress changed while this page was loading. Reload it.");
-    }
-    return { fiction, world, queue, fiction_id: world.fiction_id, chapter: world.chapter };
+    const query = new URLSearchParams({ ...extras, ...viewOf(at) });
+    if (chapter !== null) query.set("chapter", chapter);
+    return api("GET", `/fictions/${id}/world?${query}`);
   },
   show(answer, { fiction, at }) {
     if (fiction === null) {
@@ -60,7 +72,7 @@ const page = guarded({
       return;
     }
     shell ??= frame(fiction);
-    shell.update(answer.fiction, answer.world, answer.queue, at);
+    shell.update(answer, at);
   },
   fail(problem, { at }) {
     shell?.close();
@@ -73,11 +85,13 @@ const page = guarded({
 
 function show() {
   const at = route();
+  const place = at ? `${at.id}/${at.tab}` : "";
+  if (place !== extrasFor) { extras = {}; extrasFor = place; }
   return page.open({ fiction: at?.id ?? null, chapter: at?.chapter ?? null, at });
 }
 
 function frame(id) {
-  let fiction, world, queue, at, scrub, searchTimer, open = true;
+  let fiction, world, at, scrub, searchTimer, open = true;
   const past = () => world.chapter < fiction.current_chapter;
   const chapterParam = () => (past() ? world.chapter : null);
   const go = (chapter) => {
@@ -143,7 +157,10 @@ function frame(id) {
 
   const render = () => {
     const ctx = {
-      fiction, world, queue, past: past(), entryId: at.entryId, render, reload: () => { if (open) show(); },
+      fiction, world, view: world.view, past: past(), entryId: at.entryId, render, reload: () => { if (open) show(); },
+      extras, ask: (more) => { if (open) { extras = more; show(); } },
+      // One entry with its records, for forms opened from a screen that does not have them.
+      entry: async (entryId) => (await api("GET", `/fictions/${id}/world?view=entry&id=${entryId}&chapter=${world.chapter}`)).view,
       latest: (tab, entry) => link(id, tab, entry),
       visit: (href) => { if (open) { if (location.hash === href) show(); else location.hash = href; } },
       href: (tab, entry) => link(id, tab, entry, chapterParam()),
@@ -168,9 +185,9 @@ function frame(id) {
       main.style.minHeight = `${main.offsetHeight}px`;  // Keeps the page from jumping while it reloads.
       main.replaceChildren();
     },
-    update(newFiction, newWorld, newQueue, newAt) {
+    update(answer, newAt) {
       const moved = !at || at.tab !== newAt.tab || at.entryId !== newAt.entryId;
-      fiction = newFiction; world = newWorld; queue = newQueue; at = newAt;
+      world = index(answer); fiction = answer.fiction; at = newAt;
       document.title = `${fiction.title} · Codex`;
       title.textContent = fiction.title;
       title.href = link(id, "refresher", null, chapterParam());

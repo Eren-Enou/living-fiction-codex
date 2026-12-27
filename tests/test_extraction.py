@@ -12,7 +12,7 @@ from codex.extraction.assistant import write_prompt
 from codex.extraction.fixture import load_story
 from codex.sources.salvage import load_salvage
 from codex.jsontext import MAX_DEPTH
-from tests.support import WorldCase
+from tests.support import WorldCase, full_batches
 
 
 def document(chapter, fiction="Test", **sections):
@@ -148,7 +148,7 @@ class Import(WorldCase):
                                              document(chapter, title, **sections), "test", "ai")
 
     def queue(self, chapter=None):
-        return proposals.load_queue(self.path, self.fiction, chapter)["batches"]
+        return full_batches(self.path, self.fiction, chapter)
 
     def test_repeated_import_is_recognised(self):
         rows = {"entities": [{"key": "a", "kind": "item", "name": "Cup"}],
@@ -218,6 +218,6 @@ class Import(WorldCase):
     def test_worlds_are_processed_independently(self):
         first, second = load_salvage(self.path, 2, 3), load_salvage(self.path, 5, 6)
         state = lambda f: proposals.processing(self.path, f)["chapters"]
-        self.assertEqual(state(first), {1: "done", 2: "done", 3: "review", 4: "none", 5: "none", 6: "none"})
+        self.assertEqual(state(first), {1: "done", 2: "done", 3: "review", 4: "waiting", 5: "waiting", 6: "waiting"})
         self.assertEqual(state(second), {**{n: "done" for n in range(1, 6)}, 6: "review"})
         self.assertEqual(self.queue(), [])

@@ -12,8 +12,9 @@ from codex.refresher import refresher
 from codex.search import search
 from codex.sources.demo import load_demo
 from codex.sources.salvage import load_salvage
-from codex.knowledge import load
-from tests.support import WorldCase, find
+from codex.knowledge import chapter_texts, load
+from codex.views import entry, overview, timeline
+from tests.support import WorldCase, find, full_batches
 
 
 class Reveal(WorldCase):
@@ -111,7 +112,8 @@ class Gate(WorldCase):
             for sql in ("SELECT * FROM entities", "SELECT value FROM main.assertions",
                         "SELECT count(*) FROM assertions", "SELECT body FROM notes",
                         "SELECT * FROM chapters", "SELECT * FROM assertion_links",
-                        "SELECT * FROM batches", "SELECT count(*) FROM proposals",
+                        "SELECT * FROM batches", "SELECT * FROM checkpoints", "SELECT * FROM imports",
+                        "SELECT * FROM import_items", "SELECT count(*) FROM proposals",
                         "SELECT snapshot FROM proposal_results",
                         "SELECT current_chapter FROM fictions", "SELECT * FROM sqlite_master",
                         "SELECT v.id FROM visible_entities v JOIN assertions a ON a.subject_id = v.id",
@@ -170,19 +172,22 @@ class EveryChapterOfTheDemos(WorldCase):
               " ON b.id = p.batch_id WHERE b.chapter > :n)"),
              ("proposals", "batch_id IN (SELECT id FROM batches WHERE chapter > :n)"),
              ("batches", "chapter > :n"), ("notes", "chapter > :n"), ("assertions", "known_from > :n"),
-             ("entities", "introduced_in > :n"), ("chapters", "number > :n"))
+             ("entities", "introduced_in > :n"), ("checkpoints", "chapter > :n"), ("chapters", "number > :n"))
 
     def outputs(self, fiction, chapter, words):
         world = load(self.path, fiction, chapter)
         for note in world["notes"]:
             note.pop("created_at")
+        texts = chapter_texts(self.path, fiction, chapter)
         title = library.get_fiction(self.conn, fiction)["title"]
         try:
             prompt = write_prompt(build_request(self.path, {"id": fiction, "title": title}, chapter, True))
         except Invalid as problem:
             prompt = str(problem)
-        return json.dumps([world, refresher(world), [search(world, w) for w in words],
-                           proposals.load_queue(self.path, fiction, chapter),
+        return json.dumps([world, refresher(world), [search(world, w, texts) for w in words],
+                           full_batches(self.path, fiction, chapter), overview(world),
+                           chapter_texts(self.path, fiction, chapter),
+                           [entry(world, e["id"]) for e in world["entries"]], timeline(world, True),
                            proposals.processing(self.path, fiction, chapter), prompt], sort_keys=True)
 
     def check(self, fiction, chapters, words):

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..db import Invalid
-from ..knowledge import load
+from ..knowledge import chapter_texts, load
 from ..search import fold
 
 
@@ -33,12 +33,13 @@ class Extractor(Protocol):
 def build_request(path, fiction, chapter, include_notes=False):
     """Gather one chapter and what was known by it. The gate refuses chapters not yet read."""
     world = load(path, fiction["id"], chapter)
-    record = next((c for c in world["chapters"] if c["number"] == chapter), {"title": "", "body": ""})
+    record = next((c for c in world["chapters"] if c["number"] == chapter), {"title": ""})
+    body = chapter_texts(path, fiction["id"], chapter, only=chapter).get(chapter, "")
     notes = tuple(n["body"] for n in world["notes"] if n["chapter"] == chapter) if include_notes else ()
-    if not record["body"] and not notes:
+    if not body and not notes:
         raise Invalid("Add chapter text or an excerpt first, or include your notes for this chapter.")
-    source = "\n".join((record["title"], record["body"], *notes))
-    return ExtractionRequest(fiction["title"], chapter, record["title"], record["body"], notes,
+    source = "\n".join((record["title"], body, *notes))
+    return ExtractionRequest(fiction["title"], chapter, record["title"], body, notes,
                              build_context(world, source))
 
 

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from codex import authoring, library
+from codex import authoring, library, proposals
 from codex.db import connect, migrate
 from codex.knowledge import load
 
@@ -35,6 +35,12 @@ class WorldCase(unittest.TestCase):
 
     def at(self, chapter=None, fiction=None):
         return load(self.path, fiction or self.fiction, chapter)
+
+
+def full_batches(path, fiction, chapter=None):
+    """Every batch in full, newest chapter first. The app itself loads one at a time."""
+    queue = proposals.load_queue(path, fiction, chapter)
+    return [proposals.load_queue(path, fiction, chapter, b["id"])["batch"] for b in queue["batches"][::-1]]
 
 
 def find(world, name):
