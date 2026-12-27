@@ -60,7 +60,11 @@ def get_fiction(conn, fiction_id):
     row = conn.execute(_SELECT + " AND f.id = ?", (fiction_id,)).fetchone()
     if row is None:
         raise NotFound("That fiction is not in your library.")
-    return dict(row)
+    # Which chapters were recorded in one go. Like progress, this says nothing about the story.
+    checkpoints = [dict(r) for r in conn.execute(
+        "SELECT since, chapter FROM checkpoints WHERE fiction_id = ? AND chapter <= ? ORDER BY chapter",
+        (fiction_id, row["current_chapter"]))]
+    return {**dict(row), "checkpoints": checkpoints}
 
 
 def create_fiction(conn, data):

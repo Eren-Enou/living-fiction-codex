@@ -1,6 +1,7 @@
 // The review queue. Proposals come from extraction and are not knowledge until accepted.
 
 import { api, attempt, h, openForm, toast } from "./dom.js";
+import { nextToProcess } from "./chapter.js";
 import { BASIS, KINDS, LINK_OPTIONS, describe } from "./forms.js";
 
 const GROUPS = [["entity", "New entries"], ["name", "Names"], ["identity", "Identity reveals"], ["fact", "Facts"], ["relationship", "Relationships"]];
@@ -23,7 +24,8 @@ export function reviewView(ctx) {
       h("span", { class: "muted" }, waiting.length ? `${waiting.length} ${waiting.length === 1 ? "batch" : "batches"} to decide` : ""), h("span", { class: "grow" }),
       batch && [step(batches[at - 1], "Previous"), step(batches[at + 1], "Next")]),
     batch && h("section", { class: "batch" }, h("h2", {}, h("a", { href: ctx.href("chapters", batch.chapter) }, batchTitle(ctx, batch))), batchBody(ctx, batch)),
-    batch && !batch.counts.pending && waiting.length > 0 && h("p", {}, h("a", { class: "button primary", href: ctx.href("review", waiting[0].id) }, `Review chapter ${waiting[0].chapter} next`)));
+    batch && !batch.counts.pending && waiting.length > 0 && h("p", {}, h("a", { class: "button primary", href: ctx.href("review", waiting[0].id) }, `Review chapter ${waiting[0].chapter} next`)),
+    !waiting.length && nextToProcess(ctx.world) !== undefined && h("p", {}, h("a", { class: "button primary", href: ctx.href("chapters", nextToProcess(ctx.world)) }, `Extract chapter ${nextToProcess(ctx.world)} next`)));
 }
 
 function batchTitle(ctx, batch) {

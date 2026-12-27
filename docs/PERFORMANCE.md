@@ -22,6 +22,7 @@ uv run python -m benchmarks
 | One entry | part of the world | 134 ms | | 197 KB |
 | Relationships | part of the world | 139 ms | | 875 KB |
 | Library | 21 ms | 14 ms | | |
+| Extraction request, chapter 450 | 5,208 ms | 105 ms | 925 KB | 75 KB |
 
 In the browser, from click to drawn: every tab 140 to 310 ms. Moving the slider: 120 to 310 ms,
 including a deliberate 90 ms pause while it is being dragged.
@@ -40,6 +41,8 @@ including a deliberate 90 ms pause while it is being dragged.
 5. **The browser** drew every relationship, looked entries up by scanning a list, and printed whole
    chapters of records in the refresher. The graph draws 40 entries around a chosen one, the timeline
    shows 40 chapters at a time, and the refresher keeps six records per chapter and counts the rest.
+
+6. **Extraction requests** carried the whole history. They now carry what [EXTRACTION.md](EXTRACTION.md#what-a-request-contains) describes.
 
 All of it still reads through the spoiler gate, and views remain pure functions of gated data. There is
 still no cache.

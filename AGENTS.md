@@ -22,7 +22,12 @@ Every fiction is an independent world, and every chapter advances the reader's k
 
 - `codex/gate.py`: scoped reads. `codex/knowledge.py`: pure projection. `search.py` and `refresher.py`
   take a projection.
+- `codex/views.py`: the part of a projection that one screen needs. Keep responses small.
 - `codex/library.py`, `codex/authoring.py`: validated writes. The caller owns the transaction.
+- `codex/maintenance.py`: merging duplicates and renumbering. Corrections, never story knowledge.
+- `codex/intake/`: chapter importers. Adapters return `Draft`s and know nothing of the library.
+- `codex/portable.py`: world files. A new table that holds knowledge belongs in its `TABLES`, and in `_redate`
+  or a cascading foreign key for renumbering.
 - `codex/extraction/`: request, format and extractors; cannot write. `codex/review.py`: checks proposals
   against the gated world. `codex/proposals.py`: queue, accept, reverse. See `docs/EXTRACTION.md`.
 - `codex/backup.py`: backups, restore, and the copy made before a migration.
@@ -34,6 +39,7 @@ Every fiction is an independent world, and every chapter advances the reader's k
 ```powershell
 uv run python -m unittest
 uv run python -m codex --db data/dev.db
+uv run python -m benchmarks
 ```
 
 ## Conventions

@@ -76,6 +76,7 @@ class Api(WorldCase):
         asked = self.http.get(chapter + "/request").json
         self.assertIn("Mara steals the cup.", asked["prompt"])
         self.assertEqual(asked["extractors"], [])
+        self.assertFalse(asked["size"]["large"])
         self.assertNotIn("Hm.", asked["prompt"])
         self.assertIn("Hm.", self.http.get(chapter + "/request?notes=1").json["prompt"])
         response = json.dumps({"format": "codex-proposals", "version": 1, "fiction": "Test", "chapter": 3,

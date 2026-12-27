@@ -5,6 +5,7 @@ interpreter. Depth is therefore counted here, before decoding.
 """
 
 import json
+import re
 
 from .db import Invalid
 
@@ -24,20 +25,15 @@ def decode(raw, start=0):
         raise Invalid("The JSON contains a value that cannot be read.") from None
 
 
+# Strings are matched whole, so brackets inside them do not count. Possessive, so it cannot backtrack.
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*+(?:"|\Z)|[\[{]|[\]}]', re.DOTALL)
+
+
 def _too_deep(raw, start):
-    depth, quoted, escaped = 0, False, False
-    for i in range(start, len(raw)):
-        c = raw[i]
-        if escaped:
-            escaped = False
-        elif quoted:
-            if c == "\\":
-                escaped = True
-            elif c == '"':
-                quoted = False
-        elif c == '"':
-            quoted = True
-        elif c in "[{":
+    depth = 0
+    for token in _TOKEN.finditer(raw, start):
+        c = token.group()[0]
+        if c in "[{":
             depth += 1
             if depth > MAX_DEPTH:
                 return True
@@ -45,4 +41,5 @@ def _too_deep(raw, start):
             depth -= 1
             if depth <= 0:
                 return False
+    return False
     return False

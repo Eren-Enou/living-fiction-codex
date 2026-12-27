@@ -41,6 +41,17 @@ def set_chapter(conn, fiction_id, number, data):
                      (bool(data["processed"]), fiction_id, number))
 
 
+def mark_processed(conn, fiction_id, numbers):
+    """Nothing to extract from these finished chapters, or it is not worth doing."""
+    progress = get_fiction(conn, fiction_id)["current_chapter"]
+    if not isinstance(numbers, list):
+        raise Invalid("Choose which chapters to mark.")
+    for number in numbers:
+        if whole_number(number, "Chapter") > progress:
+            raise Invalid("Only finished chapters can be marked.")
+        set_chapter(conn, fiction_id, number, {"processed": True})
+
+
 def record_chapter(conn, fiction_id, number, data):
     """Save one reading session: chapter details, a note, developments, and optionally progress.
 
@@ -50,6 +61,48 @@ def record_chapter(conn, fiction_id, number, data):
     set_chapter(conn, fiction_id, number, data)
     if note := text(data.get("note") or "", "Note"):
         add_note(conn, fiction_id, {"chapter": number, "body": note})
+    _add_developments(conn, fiction_id, number, data.get("developments"), "verified")
+    if data.get("finished") and number > get_fiction(conn, fiction_id)["current_chapter"]:
+        set_progress(conn, fiction_id, number)
+
+
+def set_checkpoint(conn, fiction_id, data):
+    """Record what is known by a chapter without saying when each part was learned.
+
+    Everything is dated to the checkpoint itself, the latest it can have been learned, and starts
+    unverified, because it comes from memory. Dating a record earlier later on makes the history finer.
+    """
+    fiction = get_fiction(conn, fiction_id)
+    chapter = whole_number(data.get("chapter", fiction["current_chapter"]), "Chapter")
+    if not 1 <= chapter <= fiction["current_chapter"]:
+        raise Invalid("A checkpoint records what you already know, so choose a chapter you have finished.")
+    ensure_chapter(conn, fiction_id, chapter)
+    before = conn.execute("SELECT since, recap FROM checkpoints WHERE fiction_id = ? AND chapter = ?",
+                          (fiction_id, chapter)).fetchone()
+    since = data.get("since")
+    if since is None:
+        since = before["since"] if before else 1 + conn.execute(
+            "SELECT coalesce(max(chapter), 0) FROM checkpoints WHERE fiction_id = ? AND chapter < ?",
+            (fiction_id, chapter)).fetchone()[0]
+    if whole_number(since, "First chapter") > chapter:
+        raise Invalid("The first chapter covered cannot come after the checkpoint.")
+    recap = text(data["recap"], "Recap") if "recap" in data else before["recap"] if before else ""
+    conn.execute(
+        """INSERT INTO checkpoints (fiction_id, chapter, since, recap) VALUES (?, ?, ?, ?)
+           ON CONFLICT (fiction_id, chapter) DO UPDATE SET since = excluded.since, recap = excluded.recap""",
+        (fiction_id, chapter, since, recap))
+    _add_developments(conn, fiction_id, chapter, data.get("developments"), "unverified")
+    return chapter
+
+
+def remove_checkpoint(conn, fiction_id, chapter):
+    """Forget that history is incomplete. The records themselves stay."""
+    if chapter > get_fiction(conn, fiction_id)["current_chapter"] or not conn.execute(
+            "DELETE FROM checkpoints WHERE fiction_id = ? AND chapter = ?", (fiction_id, chapter)).rowcount:
+        raise NotFound("There is no checkpoint at that chapter.")
+
+
+def _add_developments(conn, fiction_id, number, developments, status):
     created = {}
 
     def entry(ref):
@@ -61,25 +114,21 @@ def record_chapter(conn, fiction_id, number, data):
         if name.casefold() not in created:
             created[name.casefold()] = create_entry(conn, fiction_id, {
                 "kind": ref.get("entry_kind"), "name": name, "introduced_in": number,
-                "summary": ref.get("summary") or "", "status": "verified"})
+                "summary": ref.get("summary") or "", "status": status})
         return created[name.casefold()]
 
-    developments = data.get("developments") or []
-    if not isinstance(developments, list):
+    developments = developments or []
+    if not isinstance(developments, list) or not all(isinstance(row, dict) for row in developments):
         raise Invalid("Developments must be a list.")
     for row in developments:
-        if not isinstance(row, dict):
-            raise Invalid("Developments must be a list.")
         subject = entry(row.get("about"))
         if row.get("kind") in ("fact", "relationship"):
             add_assertion(conn, fiction_id, {
                 "kind": row["kind"], "subject_id": subject, "predicate": row.get("label"),
-                "value": row.get("text"), "known_from": number, "status": "verified",
+                "value": row.get("text"), "known_from": number, "status": status,
                 "object_id": entry(row.get("other")) if row["kind"] == "relationship" else None})
         elif row.get("kind") != "entry":
             raise Invalid("Unknown kind of development.")
-    if data.get("finished") and number > get_fiction(conn, fiction_id)["current_chapter"]:
-        set_progress(conn, fiction_id, number)
 
 
 # Entries
@@ -187,16 +236,23 @@ def _clean_assertion(conn, fiction_id, data):
         if row["basis"] != "narrative":
             raise Invalid("Names come from the text. Record a guess about identity as a theory.")
 
-    introduced = subject["introduced_in"]
+    introduced = met_in(conn, subject)
     if kind in ("relationship", "identity"):
         other = _live(conn, "entities", fiction_id, data.get("object_id"))
         if other["id"] == subject["id"]:
             raise Invalid("An entry cannot be linked to itself.")
         row["object_id"] = other["id"]
-        introduced = max(introduced, other["introduced_in"])
+        introduced = max(introduced, met_in(conn, other))
     if row["known_from"] < introduced:
         raise Invalid("Nothing can be known about an entry before the chapter that introduces it.")
     return row
+
+
+def met_in(conn, entity):
+    """When the reader first meets an entry, counting duplicates that were merged into it."""
+    kept = entity["same_as"] or entity["id"]
+    return conn.execute("SELECT min(introduced_in) FROM entities WHERE (id = ? OR same_as = ?)"
+                        " AND (deleted_at IS NULL OR id = ?)", (kept, kept, entity["id"])).fetchone()[0]
 
 
 def _require_name(conn, entity_id):
@@ -251,7 +307,7 @@ def add_note(conn, fiction_id, data):
     chapter = ensure_chapter(conn, fiction_id, data.get("chapter", progress))
     entity_id = data.get("entity_id")
     if entity_id is not None:
-        if chapter < _live(conn, "entities", fiction_id, entity_id)["introduced_in"]:
+        if chapter < met_in(conn, _live(conn, "entities", fiction_id, entity_id)):
             raise Invalid("That entry is not introduced yet in the chapter you chose.")
     return conn.execute(
         "INSERT INTO notes (fiction_id, entity_id, chapter, body) VALUES (?, ?, ?, ?)",
@@ -262,8 +318,8 @@ def update_note(conn, fiction_id, note_id, data):
     note = _live(conn, "notes", fiction_id, note_id)
     body = text(data.get("body", note["body"]), "Note", required=True)
     chapter = ensure_chapter(conn, fiction_id, data.get("chapter", note["chapter"]))
-    if note["entity_id"] and chapter < _find(
-            conn, "entities", fiction_id, note["entity_id"])["introduced_in"]:
+    if note["entity_id"] and chapter < met_in(conn, _find(
+            conn, "entities", fiction_id, note["entity_id"])):
         raise Invalid("That entry is not introduced yet in the chapter you chose.")
     conn.execute("UPDATE notes SET body = ?, chapter = ? WHERE id = ?", (body, chapter, note_id))
 

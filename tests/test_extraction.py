@@ -6,7 +6,7 @@ from unittest import mock
 
 from codex import authoring, library, proposals
 from codex.db import Invalid
-from codex.extraction import build_request
+from codex.extraction import build_context, build_request
 from codex.extraction import format as fmt
 from codex.extraction.assistant import write_prompt
 from codex.extraction.fixture import load_story
@@ -139,6 +139,54 @@ class Request(WorldCase):
         with self.assertRaises(Invalid) as caught:
             self.prompt(80)
         self.assertNotIn("FUTURE", str(caught.exception))
+
+
+class Context(WorldCase):
+    """Requests stay small in long stories, without losing what is needed to settle references."""
+
+    def context(self, source, chapter=None):
+        return build_context(self.at(chapter), source)
+
+    def test_every_entry_is_there_by_id(self):
+        corin, wren = self.entry("Corin Vale", 1), self.entry("Wren", 2)
+        self.add("name", wren, 3, predicate="alias", value="The Deserter")
+        context = self.context("Vale's horse was gone.")
+        self.assertEqual([e["id"] for e in context["entries"]], [corin])
+        self.assertEqual(context["other_entries"], {"character": [[wren, "Wren", "The Deserter"]]})
+        self.assertEqual([e["id"] for e in self.context("the deserter returns")["entries"]], [wren])
+        self.assertEqual(self.context("a prevailing wind")["entries"], [])  # Not "Vale" inside a word.
+
+    def test_shared_words_do_not_pull_everyone_in(self):
+        for name in ("Captain Ash", "Captain Birch", "Captain Cole", "Captain Dunn"):
+            self.entry(name, 1)
+        self.assertEqual([e["name"] for e in self.context("Captain Birch spoke to the captain.")["entries"]], ["Captain Birch"])
+
+    def test_open_mysteries_stay_until_solved(self):
+        who = self.entry("Who rang the bell?", 1, "mystery")
+        self.fact(who, "clue", "A left glove", 4)
+        self.fact(who, "resolution", "Nobody did", 50)
+        self.assertIn("A left glove", json.dumps(self.context("Rain.", 49)))
+        self.assertNotIn("entries", {k: v for k, v in self.context("Rain.", 50).items() if v and k == "entries"})
+
+    def test_long_histories_keep_the_latest_state_and_say_what_is_missing(self):
+        corin = self.entry("Corin", 1)
+        self.fact(corin, "occupation", "Merchant", 2)
+        for n in range(3, 60):
+            self.fact(corin, "sighting", f"Seen {n}", n)
+        context = self.context("Corin again.")
+        text = json.dumps(context)
+        self.assertIn("Merchant", text)
+        self.assertIn("Seen 59", text)
+        self.assertEqual(len(context["records"]) + context["left_out"][0]["older_records"], 58)
+        self.assertLessEqual(len(context["records"]), 12)
+
+    def test_nothing_later_changes_the_choice(self):
+        corin = self.entry("Corin", 1)
+        self.fact(corin, "occupation", "Merchant", 2)
+        before = self.context("Corin", 10)
+        self.fact(corin, "occupation", "Prince", 80)
+        self.add("name", self.entry("Vell", 90), 90, predicate="alias", value="Corin")
+        self.assertEqual(self.context("Corin", 10), before)
 
 
 class Import(WorldCase):

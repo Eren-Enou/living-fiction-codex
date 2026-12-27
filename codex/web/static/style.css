@@ -106,7 +106,7 @@ section > h2 { margin-bottom: .6rem; }
 .scrubber input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--accent); border: 3px solid var(--panel); box-shadow: 0 0 0 1px var(--accent); }
 .past .world-head { background: var(--wash); }
 .past .scrubber output { font-weight: 650; color: var(--accent); }
-nav { max-width: 1120px; margin: 0 auto; padding: .3rem 1.25rem 0; display: flex; gap: 1.4rem; overflow-x: auto; }
+nav { position: relative; max-width: 1120px; margin: 0 auto; padding: .3rem 1.25rem 0; display: flex; gap: 1.4rem; overflow-x: auto; }
 nav a { padding: .45rem 0; color: var(--muted); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
 nav a:hover { color: var(--ink); }
 nav a[aria-current] { color: var(--ink); border-color: var(--accent); }
@@ -149,7 +149,7 @@ q { display: block; font: italic .95rem var(--story); color: var(--muted); }
 article .page-head .row { margin-top: .5rem; }
 .record { display: flex; gap: .75rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .record > div { flex: 1; min-width: 0; }
-.history .ch { min-width: 2.8rem; }
+.history .ch, .record > .ch:first-child { min-width: 3rem; }
 .history .changed .what, .history .corrected .what { color: var(--muted); }
 .history .corrected .what { text-decoration: line-through; }
 .fate { font-size: .9rem; color: var(--warn); }
@@ -203,6 +203,8 @@ fieldset small { display: block; color: var(--muted); margin-top: .6rem; }
 .development > input, .development .who { flex: 1 1 11rem; min-width: 0; }
 .development > input.text { flex-grow: 2; }
 .development .who { display: grid; gap: .3rem; }
+.development .who > * { width: 100%; min-width: 0; }
+.development > input.label { color: inherit; }
 .text summary { font-weight: 550; margin-bottom: .5rem; }
 .steps { display: grid; gap: 1.4rem; margin: .8rem 0 1.4rem; }
 .steps li { display: grid; gap: .5rem; }
@@ -223,6 +225,18 @@ fieldset small { display: block; color: var(--muted); margin-top: .6rem; }
 .count { margin-left: .35rem; padding: 0 .4rem; border-radius: 9px; background: var(--wash); color: var(--accent); font-size: .8rem; font-weight: 600; }
 .details { list-style: disc; padding-left: 1.2rem; }
 
+.chapter-page { max-width: 780px; }
+.short { width: 6.5rem; }
+.field.narrow { max-width: 12rem; }
+.notice { background: var(--wash); border-radius: 6px; padding: .5rem .8rem; }
+.recap summary { font-weight: 650; margin-bottom: .5rem; }
+.recap p { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--story); }
+.import-actions { margin: 1rem 0; }
+.import.out > div { color: var(--muted); }
+.menu > div a { padding: .35rem .75rem; border-radius: 6px; color: inherit; text-decoration: none; }
+.menu > div a:hover { background: var(--wash); }
+.menu.left > div { right: auto; left: 0; min-width: 14rem; }
+
 /* Dialogs */
 dialog { width: min(500px, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 1.4rem; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
@@ -240,7 +254,9 @@ dialog h2 { font: 600 1.35rem/1.2 var(--story); }
 
 @media (max-width: 800px) {
   main { padding-top: 1.4rem; }
-  .bar { flex-wrap: wrap; }
+  .bar { flex-wrap: wrap; position: relative; }
+  .bar .menu.left { position: static; }
+  .bar .menu.left > div { left: 1.25rem; right: 1.25rem; }
   .search { width: 100%; }
   .search input { width: 100%; }
   .scrubber input { max-width: none; flex-basis: 60%; }
@@ -255,6 +271,7 @@ dialog h2 { font: 600 1.35rem/1.2 var(--story); }
   .proposal > div:first-child { flex-basis: 75%; }
   .proposal .decisions { flex-basis: 100%; }
 }
+.codex aside p.small { margin: -.6rem 0 1rem; }
 aside > input[type=search] { width: 100%; margin-top: .7rem; }
 .review .row select { max-width: min(100%, 26rem); }
 [hidden] { display: none !important; }

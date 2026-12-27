@@ -1,7 +1,8 @@
 # Data model
 
-The schema is in [`codex/schema.sql`](../codex/schema.sql) and
-[`codex/schema_002_extraction.sql`](../codex/schema_002_extraction.sql). This explains why it looks that way.
+The schema is in [`codex/schema.sql`](../codex/schema.sql),
+[`codex/schema_002_extraction.sql`](../codex/schema_002_extraction.sql) and
+[`codex/schema_003_daily_use.sql`](../codex/schema_003_daily_use.sql). This explains why it looks that way.
 
 ## Core idea
 
@@ -15,11 +16,13 @@ chapter in which the reader first meets it. Everything else, **including its nam
 |---|---|
 | `fictions` | Library metadata, status, current progress |
 | `reading_sessions` | One row per progress update |
-| `chapters` | Number, title, optional text and link, `processed_at` |
-| `entities` | Kind and `introduced_in` |
+| `chapters` | Number, title, optional text and link, `processed_at`, last `processing_error` |
+| `entities` | Kind, `introduced_in`, and `same_as` if it is a duplicate |
 | `assertions` | Every piece of knowledge: names, facts, relationships, identity reveals |
 | `assertion_links` | "supersedes" and "conflicts with" between assertions |
 | `notes` | Personal notes, dated by chapter |
+| `checkpoints` | Chapters recorded together: `since` to `chapter`, and a recap |
+| `imports`, `import_items` | What each chapter import filled in, for undo |
 | `batches` | One imported extraction response: chapter, extractor, fingerprint |
 | `proposals` | Suggestions in a batch: kind, data as JSON, state |
 | `proposal_results` | What accepting a proposal added, so it can be reversed |
@@ -98,6 +101,39 @@ A batch is unique per fiction, chapter and fingerprint (a hash of its normalized
 stops repeated imports. States and transitions are in [EXTRACTION.md](EXTRACTION.md#lifecycle-of-a-proposal).
 
 `processed_at` is set by the reader and says nothing about progress, which is `fictions.current_chapter`.
+
+## Checkpoints
+
+A checkpoint at chapter 100 with `since = 1` says that history for chapters 1 to 100 was not recorded as it
+happened. Its records are ordinary assertions with `known_from = 100`, the latest they can have been learned.
+No earlier date is ever filled in by the app.
+
+## Duplicates and identity reveals
+
+| | Identity reveal | Merged duplicate |
+|---|---|---|
+| Means | The story shows two people are one | The reader wrote one person down twice |
+| Stored as | An `identity` assertion with a chapter | `entities.same_as` on the duplicate |
+| Applies | From its chapter on | At every chapter |
+
+The gate's views present a duplicate's records as belonging to the kept entry, so nothing downstream has to
+know. No assertion, note or proposal is rewritten, and clearing `same_as` restores both entries exactly. The
+merged entry is met when the first of them is. Merging is refused if the story, as far as you have read,
+reveals that the two are the same.
+
+## Changing chapter numbers
+
+Inserting *k* chapters at *N* adds *k* to every number from *N* on. In one transaction:
+
+1. `chapters.number` moves out of range and back, so no two collide on the way. Foreign keys carry
+   entries, assertions, notes, batches, checkpoints and import items along.
+2. Numbers without a foreign key are updated: progress, reading sessions, and a checkpoint's `since`.
+3. Numbers inside JSON are updated: `known_from` in proposals, and in the snapshots used to tell whether an
+   accepted record was edited.
+
+Finished chapters stay finished, so inserting before your position raises your progress. Removing chapter *N*
+moves what it holds to chapter *N - 1*, which matches an author joining two chapters, then shifts the rest
+down. Removing a chapter you just inserted restores the previous state. A backup is made before either.
 
 ## Mysteries and theories
 

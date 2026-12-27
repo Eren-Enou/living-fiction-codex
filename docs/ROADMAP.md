@@ -18,17 +18,25 @@
 4. Library search, filters, sorting, resume
 5. Backups, restore, migration tests; second synthetic world
 
-## Milestone 3: keeping a world tidy (next)
+## Milestone 3: many long stories (done)
 
-- Merge duplicate entries that were a mistake, not a reveal
-- Insert and renumber chapters
-- Export and import one world (see decision 13)
-- Ways to handle many chapters: bulk paste, or EPUB as a source
+1. Fast screens at 500 chapters and 10,000 records
+2. Checkpoints for stories already under way
+3. Importing chapters: text, EPUB, lists, JSON
+4. Chapter workspace: states, filters, next chapter, retry
+5. Smaller extraction requests, with their size shown
+6. Merging duplicates; inserting and removing chapters
+7. Exporting and importing one world
+8. Optional extraction by a local model
+
+## Next
+
+- Try the local model adapter with real models, and record quality and speed
+- Extract a chapter in parts when it is too long for one request
+- Volumes or arcs
 
 ## Later
 
-- An extractor for a local model, using the existing interface
-- Volumes or arcs
 - Royal Road, only once its terms have been read and allow it, or with permission
 - Original worlds (an author's own bible)
 

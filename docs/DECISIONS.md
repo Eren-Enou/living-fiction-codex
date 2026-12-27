@@ -78,22 +78,45 @@ Undoing a batch exactly would destroy later edits and orphan later records. Anyt
 relied on stays, and the dialog always says so, whether or not it applies, since a specific warning could
 reveal later chapters.
 
-## 13. Export and import of one world is deferred
+## 13. World files carry the full history, and say so
 
-Investigated, not built. A useful file must carry the full history, or the importer loses chapter views.
-So it contains spoilers and must say so in its name, its contents and the dialog. Import must assign
-new ids to entries, assertions, links, proposals and the references inside proposal JSON. Whole-database
-backups cover data safety meanwhile. A "share as of chapter N" export could be built from the projection.
+Without it the receiver would lose chapter views. So a complete export contains spoilers, and its name, its
+contents and the dialog all say that. Import assigns new ids, including inside proposal data, checks every
+type (SQLite does not), and always creates a separate fiction, since merging two histories cannot be done
+safely without a person.
 
 ## 14. Browser tests use Node's test runner, optionally
 
 Two modules hold logic worth testing without a browser. `tests/test_browser.py` runs them if Node is
 present and skips otherwise. The app itself does not use Node.
 
+## 15. A checkpoint dates to the end, not to a guess
+
+For a story joined late, knowledge could be dated to chapter 0, spread out, or dated to the current chapter.
+Only the last is true: it was known *by* then. Earlier views are therefore nearly empty, and say why.
+
+## 16. Merging a duplicate changes no records
+
+Rewriting `subject_id` on every record would be simpler to read and impossible to undo. A pointer resolved in
+the gate costs one join and reverses exactly.
+
+## 17. Imports fill blanks and never replace
+
+Offering "replace" for each conflict would make a repeated import dangerous. To take the new version, clear
+the old text first.
+
+## 18. EPUB is read with the standard library
+
+It is a zip of XHTML. `zipfile`, `xml.etree` and `html.parser` suffice, with limits on size and no entity
+declarations. A parsing library would handle stranger books, at the cost of a dependency.
+
+## 19. The local model adapter only talks to this computer
+
+It checks the address, refuses redirects and proxies, and asks Ollama whether the model is remote before
+sending text. Decision 9 stands for everything else.
+
 ## Open questions
 
-- **Chapter renumbering.** Royal Road authors insert, merge and remove chapters. The schema can
-  cascade a renumber; there is no UI for it yet.
 - **Ordering within a chapter.** Entry order is used. Sub-chapter positions are not modelled.
 - **Volumes and arcs.** Not modelled.
 - **Royal Road's terms.** Unread; see ARCHITECTURE.md.

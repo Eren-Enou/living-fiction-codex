@@ -18,10 +18,17 @@ uv run python -m codex
 Or, without uv: `pip install "flask>=3.0"`, then `python -m codex`.
 
 Open <http://localhost:8420> and choose **Add the demo stories**. Your data is one file,
-`data/codex.db`. Options: `--db PATH`, `--port N`.
+`data/codex.db`. Options: `--db PATH`, `--port N`, `--local-model NAME`.
 
-There are no accounts, API keys, or telemetry. Chapter text and notes are never sent anywhere by the app. The only outside requests are for cover images, if you
-add links to them.
+There are no accounts, API keys, or telemetry. Chapter text and notes are never sent to another computer by the app. The only outside requests are for cover
+images, if you add links to them.
+
+## Already part-way through a story?
+
+Add it with the last chapter you finished, and write down what you know. The app dates all of that to where
+you are now, says plainly that earlier history is incomplete, and records chapter by chapter from there.
+You can also import chapters you have as text, EPUB, JSON, or a list of titles and links.
+See [Starting late, importing and moving worlds](docs/IMPORTING.md).
 
 ## A reading session
 
@@ -34,6 +41,9 @@ add links to them.
 4. **Review** each suggestion: accept, edit, reject, or point it at an entry you already have. Nothing
    enters the codex before that, and a batch can be reversed.
 
+**Chapters** shows what still needs extracting or review, filtered by state and range, and takes you to the
+earliest one. The library shows the same counts for every story.
+
 A chapter saved without being finished stays hidden, including from you, until your progress reaches it.
 
 ## Explore it
@@ -43,6 +53,10 @@ A chapter saved without being finished stays hidden, including from you, until y
 - **Codex**: entries and their facts. *Add fact* can replace an earlier record ("it was true until
   now", or "it was never true") or conflict with it.
 - **Reveal identity** (under *More*): from a chapter on, two entries are one person.
+- **Merge a duplicate** (also under *More*): for one thing you wrote down twice. It applies at every chapter,
+  loses nothing, and can be undone. *Check for duplicates* suggests pairs.
+- **Manage** (top): import chapters, change chapter numbers when the author adds or removes some, export the
+  world to a file.
 - A **mystery** is solved once it has a fact labelled `resolution`.
 
 Each record is marked as stated by the story, an interpretation, or a theory. Records you type start
@@ -80,5 +94,6 @@ database in which later chapters were never recorded. Tests of the browser modul
 ## Documents
 
 [Architecture](docs/ARCHITECTURE.md) · [Data model](docs/DATA_MODEL.md) ·
-[Extraction and review](docs/EXTRACTION.md) · [Decisions](docs/DECISIONS.md) (including why not Rattle) · [Roadmap](docs/ROADMAP.md) ·
+[Extraction and review](docs/EXTRACTION.md) · [Importing](docs/IMPORTING.md) ·
+[Local models](docs/LOCAL_MODELS.md) · [Performance](docs/PERFORMANCE.md) · [Decisions](docs/DECISIONS.md) (including why not Rattle) · [Roadmap](docs/ROADMAP.md) ·
 [Agent guide](AGENTS.md)

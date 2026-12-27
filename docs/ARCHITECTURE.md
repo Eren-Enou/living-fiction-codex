@@ -11,12 +11,13 @@ browser UI (codex/web/static)      presentation: renders only what the API retur
         │ JSON
 HTTP API   (codex/web/api.py)      translation between HTTP and the modules below
         │
-        ├── reads ──► gate.py ──► knowledge.py ──► search.py / refresher.py
+        ├── reads ──► gate.py ──► knowledge.py ──► views.py / search.py / refresher.py
         │             scoped SQL   pure projection   pure functions over a projection
         │
         ├── extraction/ ─► proposals.py ◄─ review.py    untrusted suggestions, checked and queued
         │                      │ accept
-        └── writes ─► library.py, authoring.py     validation and persistence
+        ├── intake/ ─► authoring.py                chapters from files, previewed first
+        └── writes ─► library.py, authoring.py, maintenance.py     validation and persistence
                               │
                        db.py + schema*.sql          connections, migrations, constraints
                               ▲
@@ -27,8 +28,10 @@ HTTP API   (codex/web/api.py)      translation between HTTP and the modules belo
 |---|---|---|
 | Presentation | `web/static` | the HTTP API only |
 | Transport | `web/api.py` | everything below |
-| Knowledge processing | `knowledge.py`, `search.py`, `refresher.py` | plain data; no SQL, no HTTP |
-| Persistence | `db.py`, `gate.py`, `library.py`, `authoring.py` | SQLite |
+| Knowledge processing | `knowledge.py`, `views.py`, `search.py`, `refresher.py` | plain data; no SQL, no HTTP |
+| Persistence | `db.py`, `gate.py`, `library.py`, `authoring.py`, `maintenance.py` | SQLite |
+| Chapter import | `intake/` | `library.py`, `authoring.py` |
+| World files | `portable.py` | SQLite, the gate, `extraction/format.py` |
 | Extraction and review | `extraction/`, `review.py`, `proposals.py` | the gate, `knowledge.py`, `authoring.py` |
 | Backups | `backup.py` | SQLite |
 | Sources | `sources/*` | `library.py`, `authoring.py` |
@@ -46,6 +49,16 @@ chapters beyond the reader's recorded progress.
 Everything downstream (entry pages, aliases, search, graph, timeline, refresher) is computed from
 the gated rows. No component holds future data and hides it, including the browser: the API never
 sends it.
+
+Two things read outside the gate on purpose. A **complete world export** goes to a file marked as holding
+spoilers, never to a page. **`library.get_fiction`** returns which chapters were recorded together, as numbers
+only and up to the reader's progress.
+
+### One request per screen
+
+`GET /api/fictions/ID/world?chapter=N&view=NAME` returns a light overview (entries, chapter titles,
+processing states) plus the records of one view: `refresher`, `entry`, `relationships`, `timeline`, `thoughts`,
+`review` or `chapter`. [PERFORMANCE.md](PERFORMANCE.md) has the reasons and measurements.
 
 ### What the gate cannot do
 

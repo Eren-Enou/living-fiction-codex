@@ -99,7 +99,7 @@ def load_demo(conn):
     fiction_id = library.create_fiction(conn, {
         "title": TITLE, "author": "Synthetic demonstration", "status": "reading"})
     for number, (title, body) in enumerate(CHAPTERS, 1):
-        authoring.set_chapter(conn, fiction_id, number, {"title": title, "body": body})
+        authoring.set_chapter(conn, fiction_id, number, {"title": title, "body": body, "processed": True})
 
     entries, assertions = {}, {}
     for kind, key, data in RECORDS:

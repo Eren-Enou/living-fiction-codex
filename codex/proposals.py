@@ -118,9 +118,9 @@ def import_response(conn, path, fiction_id, chapter, response, extractor, origin
     records, _, fingerprint = prepare(path, fiction, chapter, response)
     same = conn.execute("SELECT id FROM batches WHERE fiction_id = ? AND chapter = ? AND fingerprint = ?",
                         (fiction_id, chapter, fingerprint)).fetchone()
+    set_error(conn, fiction_id, chapter, "")
     if same:
         return same["id"], False
-    authoring.ensure_chapter(conn, fiction_id, chapter)
     batch_id = conn.execute(
         """INSERT INTO batches (fiction_id, chapter, extractor, origin, format_version, fingerprint)
            VALUES (?, ?, ?, ?, ?, ?)""",
@@ -130,6 +130,12 @@ def import_response(conn, path, fiction_id, chapter, response, extractor, origin
         [(fiction_id, batch_id, r["key"], r["kind"], json.dumps(r["data"], ensure_ascii=False))
          for r in records])
     return batch_id, True
+
+
+def set_error(conn, fiction_id, chapter, message):
+    authoring.ensure_chapter(conn, fiction_id, chapter)
+    conn.execute("UPDATE chapters SET processing_error = ? WHERE fiction_id = ? AND number = ?",
+                 (message, fiction_id, chapter))
 
 
 # Deciding
@@ -289,7 +295,8 @@ def reverse(conn, fiction_id, batch_id):
         relied_on = {e for e in entities if any(
             row["id"] not in assertions - kept for row in conn.execute(
                 "SELECT id FROM assertions WHERE deleted_at IS NULL AND ? IN (subject_id, object_id)", (e,)))
-            or conn.execute("SELECT 1 FROM notes WHERE entity_id = ? AND deleted_at IS NULL", (e,)).fetchone()}
+            or conn.execute("SELECT 1 FROM notes WHERE entity_id = ? AND deleted_at IS NULL", (e,)).fetchone()
+            or conn.execute("SELECT 1 FROM entities WHERE same_as = ? AND deleted_at IS NULL", (e,)).fetchone()}
         for e in relied_on:
             kept |= own.get(e, set()) & assertions
         if not kept and not relied_on:

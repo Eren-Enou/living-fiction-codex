@@ -4,34 +4,71 @@ import { api, attempt, explain, h, openForm, toast } from "./dom.js";
 import { FACT_LABELS, KINDS, TIE_LABELS, noteForm, remove } from "./forms.js";
 import { proposalGroups } from "./review.js";
 
-export const STATES = { empty: "Nothing to process", waiting: "Waiting", failed: "Failed", review: "To review", done: "Processed" };
+export const STATES = { empty: "Nothing to process", waiting: "To extract", failed: "Failed", review: "To review", done: "Processed" };
 
 // Typed but unsaved work, kept while the reader looks at other pages.
-const drafts = new Map();
+export const drafts = new Map();
 
 const stateMark = (state) => h("span", { class: `mark ${state === "done" ? "ok" : state === "review" ? "warn" : ""}` }, STATES[state]);
 
+const LISTED = 100;
+const TO_DO = ["waiting", "failed"];
+const FILTERS = { all: "All", waiting: "To extract", review: "To review", failed: "Failed", done: "Processed", empty: "Nothing to process" };
+const chosen = { world: null, state: "all", from: "", to: "", all: false };
+
+// The earliest chapter that still needs work, since later ones are read with what earlier ones taught.
+export const nextToProcess = (world, except) => world.chapters.map((c) => c.number)
+  .filter((n) => n !== except && TO_DO.includes(world.processing.chapters[n])).sort((a, b) => a - b)[0];
+
+export const filterChapters = (chapters, states, { state, from, to }) => chapters.filter((c) =>
+  (state === "all" || states[c.number] === state) && (from === "" || c.number >= Number(from)) && (to === "" || c.number <= Number(to)));
+
 export function chaptersView(ctx) {
   if (ctx.entryId !== null) return chapterPage(ctx, ctx.entryId);
-  const { world, fiction } = ctx;
+  const { world, fiction } = ctx, states = world.processing.chapters;
+  if (chosen.world !== fiction.id) Object.assign(chosen, { world: fiction.id, state: "all", from: "", to: "", all: false });
   const chapters = [...world.chapters].reverse();
-  const waiting = chapters.filter((c) => world.processing.chapters[c.number] === "waiting").length;
+  const count = (state) => chapters.filter((c) => states[c.number] === state).length;
+  const next = nextToProcess(world), review = world.processing.to_review;
+  const list = h("div", {});
+
+  const draw = () => {
+    const found = filterChapters(chapters, states, chosen), shown = chosen.all ? found : found.slice(0, LISTED);
+    const skippable = found.filter((c) => TO_DO.includes(states[c.number]));
+    list.replaceChildren(h("div", { class: "row" }, h("p", { class: "muted", role: "status" }, `${found.length} ${found.length === 1 ? "chapter" : "chapters"}`), h("span", { class: "grow" }),
+      (chosen.state !== "all" || chosen.from || chosen.to) && skippable.length > 0 && !ctx.past && h("button", { class: "quiet", onclick: () => openForm({
+        title: `Mark ${skippable.length} as processed?`, submit: "Mark as processed", fields: [],
+        intro: "They leave the list of chapters to extract. Their text and notes stay, and you can mark any of them as not processed later.",
+        onsubmit: async () => { await api("POST", `/fictions/${fiction.id}/chapters/processed`, { chapters: skippable.map((c) => c.number) }); ctx.reload(); },
+      }) }, `Skip these ${skippable.length}`)),
+    found.length ? h("ul", { class: "records" }, shown.map((c) => h("li", { class: "record" },
+      h("span", { class: "ch" }, `ch ${c.number}`),
+      h("div", {}, h("a", { href: ctx.href("chapters", c.number) }, c.title || `Chapter ${c.number}`),
+        states[c.number] === "failed" && h("p", { class: "problem" }, c.processing_error)),
+      stateMark(states[c.number] ?? "empty"))))
+      : h("p", { class: "empty" }, chapters.length ? "No chapters match." : "No chapters recorded yet."),
+    ...(shown.length < found.length ? [h("button", { onclick: () => { chosen.all = true; draw(); } }, `Show all ${found.length}`)] : []));
+  };
+  const limit = (key, label) => h("input", { type: "number", min: 0, class: "short", placeholder: label, "aria-label": `${label} chapter`, value: chosen[key],
+    oninput: (e) => { chosen[key] = e.target.value; draw(); } });
+  draw();
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Chapters"),
-      h("p", { class: "muted" }, `You have read to chapter ${fiction.current_chapter}. Processing is separate: it shows whether a chapter's knowledge is in the codex.`,
-        waiting ? ` ${waiting} ${waiting === 1 ? "is" : "are"} waiting for extraction.` : ""),
+      h("p", { class: "muted" }, `You have read to chapter ${fiction.current_chapter}. Processing is separate: it shows whether a chapter's knowledge is in the codex.`),
       h("div", { class: "row" },
-        h("a", { class: "button primary", href: ctx.latest("chapters", fiction.current_chapter + 1) }, `Log chapter ${fiction.current_chapter + 1}`),
+        next !== undefined && h("a", { class: "button primary", href: ctx.href("chapters", next) }, `Extract chapter ${next} next`),
+        review > 0 && h("a", { class: "button", href: ctx.href("review") }, `Review ${review}`),
+        h("a", { class: "button", href: ctx.latest("import") }, "Import"),
         h("button", { onclick: () => openForm({
           title: "Open another chapter", submit: "Open",
           fields: [{ name: "number", label: "Chapter number", type: "number", min: 0, required: true, value: Math.max(fiction.current_chapter, 1) }],
           onsubmit: async ({ number }) => ctx.visit(ctx.latest("chapters", number)),
         }) }, "Open another chapter"))),
-    chapters.length ? h("ul", { class: "records" }, chapters.map((c) => h("li", { class: "record" },
-      h("span", { class: "ch" }, `ch ${c.number}`),
-      h("div", {}, h("a", { href: ctx.href("chapters", c.number) }, c.title || `Chapter ${c.number}`)),
-      stateMark(world.processing.chapters[c.number] ?? "empty"))))
-      : h("p", { class: "empty" }, "No chapters recorded yet."));
+    chapters.length > 0 && h("div", { class: "row filters" },
+      h("select", { "aria-label": "Filter by processing", onchange: (e) => { chosen.state = e.target.value; draw(); } },
+        Object.entries(FILTERS).filter(([k]) => k === "all" || k === chosen.state || count(k)).map(([k, l]) => h("option", { value: k, selected: k === chosen.state }, k === "all" ? l : `${l} (${count(k)})`))),
+      h("span", { class: "row" }, limit("from", "From"), limit("to", "To"))),
+    list);
 }
 
 function chapterPage(ctx, number) {
@@ -123,7 +160,7 @@ function recordForm(ctx, number, chapter, upcoming) {
 }
 
 // Quick entry of what happened, without opening the codex.
-function developments(ctx, number, saved, changed) {
+export function developments(ctx, number, saved, changed, legend = "What happened (optional)") {
   const known = ctx.world.entries.filter((e) => e.introduced_in <= number);
   const twice = (e) => known.some((o) => o.id !== e.id && o.name.toLowerCase() === e.name.toLowerCase());
   const label = (e) => (twice(e) ? `${e.name} (${KINDS[e.kind][0].toLowerCase()}, ch ${e.introduced_in})` : e.name);
@@ -166,7 +203,7 @@ function developments(ctx, number, saved, changed) {
   };
   const used = (row) => ["who", "whom", "label", "text", "name"].some((f) => (row[f] ?? "").trim());
   return {
-    element: h("fieldset", {}, h("legend", {}, "What happened (optional)"), list,
+    element: h("fieldset", {}, h("legend", {}, legend), list,
       h("button", { type: "button", onclick: () => { rows.push({}); changed(rows); draw(); list.lastElementChild.querySelector("select").focus(); } }, "Add another"),
       h("datalist", { id: "known-entries" }, options(known.map(label))), h("datalist", { id: "fact-labels" }, options(FACT_LABELS)), h("datalist", { id: "tie-labels" }, options(TIE_LABELS)),
       h("small", {}, "Type a name you have not used before to create that entry. To replace or correct something, use the codex.")),
@@ -181,43 +218,78 @@ function developments(ctx, number, saved, changed) {
 function extraction(ctx, number, chapter) {
   const base = `/fictions/${ctx.fiction.id}/chapters/${number}`;
   const key = `${ctx.fiction.id}:${number}:response`;
-  const state = ctx.world.processing.chapters[number] ?? "empty";
+  const states = ctx.world.processing.chapters, state = states[number] ?? "empty";
   const hasNotes = ctx.view.notes.length > 0;
+  const hasRecap = Boolean(ctx.world.checkpoints.find((c) => c.chapter === number)?.recap);
   const batches = ctx.view.batches;
+  const anything = chapter?.body || hasNotes || hasRecap;
+  const before = ctx.world.chapters.map((c) => c.number).filter((n) => n < number && ["waiting", "failed", "review"].includes(states[n]));
 
-  const include = h("input", { type: "checkbox" });
+  const material = h("select", { "aria-label": "What to read", onchange: () => prepare() },
+    chapter?.body && h("option", { value: "" }, "This chapter's text"), hasRecap && h("option", { value: "checkpoint" }, "Your recap"),
+    !chapter?.body && hasNotes && h("option", { value: "notes" }, "Your notes"));
+  const include = h("input", { type: "checkbox", onchange: () => prepare() });
+  const notesRow = h("p", {}, h("label", { class: "check" }, include, " Include my notes on this chapter"));
   const request = h("div", {});
+  const size = h("p", { class: "muted", role: "status" });
   const result = h("div", { "aria-live": "polite" });
-  const demo = h("span", {});
+  const runners = h("span", { class: "row" });
   const response = h("textarea", { id: "response", rows: 6, value: drafts.get(key) ?? "", spellcheck: "false",
     oninput: (e) => { drafts.set(key, e.target.value); result.replaceChildren(); } });
+  const options = () => ({ notes: include.checked || material.value === "notes", checkpoint: material.value === "checkpoint" });
 
   const imported = ({ new: fresh, batch_id: id }) => {
     drafts.delete(key);
     toast(fresh ? "Added to the review queue. Nothing is in the codex yet." : "You already imported this, so nothing was added.");
     ctx.visit(ctx.href("review", id));
   };
-  if (chapter?.body) {
-    api("GET", `${base}/request`).then(({ extractors }) => {
-      if (extractors.includes("demo")) demo.append(h("button", { onclick: () => attempt(async () => imported(await api("POST", `${base}/extract`, { extractor: "demo" }))) }, "Run the demo extractor"));
-    }).catch(() => {});  // Only decides whether to offer a button.
+  const run = async (extractor, button) => {
+    const { textContent: name } = button;
+    button.disabled = true;
+    button.textContent = "Working… this can take minutes";
+    try { imported(await api("POST", `${base}/extract`, { extractor: extractor.id, ...options() })); } catch (problem) {
+      ctx.reload();  // The chapter now says what went wrong.
+      toast(problem.message);
+    } finally { button.disabled = false; button.textContent = name; }
+  };
+
+  let ready = null, asked = 0;
+  function prepare() {
+    const mine = ++asked, { notes, checkpoint } = options();
+    notesRow.hidden = !hasNotes || material.value === "notes";
+    request.replaceChildren();
+    ready = api("GET", `${base}/request?${new URLSearchParams({ ...(notes && { notes: 1 }), ...(checkpoint && { checkpoint: 1 }) })}`);
+    ready.then(({ extractors, size: s }) => {
+      if (mine !== asked) return;
+      size.replaceChildren(h("span", {}, `About ${s.tokens.toLocaleString()} tokens. It lists ${s.in_full} relevant ${s.in_full === 1 ? "entry" : "entries"} in full`,
+        s.by_name ? ` and ${s.by_name} by name` : "", s.left_out ? `. ${s.left_out} older records are left out, and the request says so.` : ".",
+        s.large && h("span", { class: "warning" }, " This is unusually long. Many assistants miss things in requests this size, so consider extracting the chapter in parts.")));
+      runners.replaceChildren(...extractors.map((x) => {
+        const button = h("button", { onclick: () => run(x, button) }, x.id === "demo" ? "Run the demo extractor" : `Run ${x.name}`);
+        return button;
+      }));
+    }).catch((problem) => { if (mine === asked) size.textContent = problem.message; });
   }
+  if (anything) prepare();
 
   return h("section", { class: "extraction" }, h("h2", {}, "Extract knowledge"),
+    state === "failed" && h("p", { class: "problem", role: "alert" }, `The last attempt did not work: ${chapter.processing_error} You can try again.`),
     batches.map((b) => {
       const pending = (b.counts.pending ?? 0);
       return h("p", {}, h("a", { href: ctx.href("review", b.id) }, pending ? `Review ${pending} waiting proposal${pending > 1 ? "s" : ""}` : "See the reviewed proposals"), h("span", { class: "muted" }, ` from the ${b.extractor}`));
     }),
-    !chapter?.body && !hasNotes ? h("p", { class: "muted" }, "Add chapter text, an excerpt or a note above first.") : h("ol", { class: "steps" },
+    anything && before.length > 0 && h("p", { class: "notice" }, before.length === 1 ? "An earlier chapter is" : `${before.length} earlier chapters are`,
+      " not in the codex yet. Working in order gives better results. ", h("a", { href: states[before[0]] === "review" ? ctx.href("review") : ctx.href("chapters", Math.min(...before)) }, "Go to the first")),
+    !anything ? h("p", { class: "muted" }, "Add chapter text, an excerpt or a note above first.") : h("ol", { class: "steps" },
       h("li", {}, h("h3", {}, "Copy a request"),
-        h("p", { class: "muted" }, `It holds this chapter's text and what you knew by chapter ${number}. Nothing is sent until you paste it somewhere yourself.`),
-        hasNotes && h("p", {}, h("label", { class: "check" }, include, " Include my notes on this chapter")),
+        h("p", { class: "muted" }, `It holds the material and what you knew by chapter ${number}, never anything later. Nothing is sent until you paste it somewhere yourself.`),
+        material.options.length > 1 && h("p", {}, material), notesRow, size,
         h("div", { class: "row" }, h("button", { onclick: () => attempt(async () => {
-          const { prompt } = await api("GET", `${base}/request${include.checked ? "?notes=1" : ""}`);
+          const { prompt } = await ready;
           const text = h("textarea", { rows: 8, readonly: true, "aria-label": "Extraction request", value: prompt });
           request.replaceChildren(text);
           try { await navigator.clipboard.writeText(prompt); toast("Copied. Paste it into an assistant you choose."); } catch { text.focus(); text.select(); toast("Press Ctrl+C to copy the selected request."); }
-        }) }, "Copy extraction request"), demo), request),
+        }) }, "Copy extraction request"), runners), request),
       h("li", {}, h("h3", {}, "Paste the reply"),
         h("label", { for: "response", class: "sr" }, "Reply from the assistant"), response,
         h("div", { class: "row" }, h("button", { onclick: async () => {
@@ -226,10 +298,11 @@ function extraction(ctx, number, chapter) {
             result.replaceChildren(preview(ctx, seen, () => attempt(async () => imported(await api("POST", `${base}/import`, { response: response.value })))));
           } catch (problem) { result.replaceChildren(h("div", { class: "form-error" }, explain(problem))); }
         } }, "Check reply")), result)),
-    h("p", {}, state !== "review" && !batches.length && h("button", { class: "quiet", onclick: () => attempt(async () => {
+    h("div", { class: "row" }, state !== "review" && !batches.length && h("button", { class: "quiet", onclick: () => attempt(async () => {
       await api("PUT", `${base}`, { processed: state !== "done" });
       ctx.reload();
-    }) }, state !== "done" ? "Nothing to extract: mark as processed" : "Mark as not processed")));
+    }) }, state !== "done" ? "Nothing to extract: mark as processed" : "Mark as not processed"),
+    !TO_DO.includes(state) && nextToProcess(ctx.world, number) !== undefined && h("a", { class: "button", href: ctx.href("chapters", nextToProcess(ctx.world, number)) }, `Extract chapter ${nextToProcess(ctx.world, number)} next`)));
 }
 
 function preview(ctx, seen, add) {

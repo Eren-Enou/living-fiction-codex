@@ -25,7 +25,8 @@ def _brief(entry):
     facts = entry["facts"]
     gist = next((f for f in facts if f["predicate"] == "description"), facts[0] if facts else None)
     return {**{k: entry[k] for k in ("id", "kind", "name", "aliases", "introduced_in", "merged_ids", "resolved")},
-            "gist": gist["value"] if gist else "", "records": len(entry["history"])}
+            "gist": gist["value"] if gist else "", "unsure": bool(gist) and gist["status"] != "verified",
+            "records": len(entry["history"])}
 
 
 def entry(world, entry_id):

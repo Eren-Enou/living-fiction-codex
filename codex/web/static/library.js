@@ -2,6 +2,7 @@
 
 import { ago, api, attempt, h, toast } from "./dom.js";
 import { STATUS, fictionForm } from "./forms.js";
+import { importWorld } from "./manage.js";
 
 const SORTS = {
   recent: ["Recently read", (a, b) => (b.last_read_at ?? "").localeCompare(a.last_read_at ?? "") || a.title.localeCompare(b.title)],
@@ -24,14 +25,16 @@ function cover(fiction, hue) {
   return box;
 }
 
-export function libraryView(fictions, { hue, link, reload }) {
-  const open = (id) => { location.hash = link(id, "refresher"); };
+export function libraryView(fictions, { hue, link, reload, open: visit }) {
+  // Someone who starts part-way through a story is asked what they know so far.
+  const open = (id, data) => visit(link(id, data?.current_chapter > 0 ? "start" : "refresher"));
+  const bring = h("button", { onclick: () => importWorld(open) }, "Import a world");
   const demo = h("button", { onclick: () => attempt(async () => { await api("POST", "/demo"); reload(); }) }, "Add the demo stories");
   const add = h("button", { class: "primary", onclick: () => fictionForm(null, open) }, "Add a fiction");
   if (!fictions.length) {
     return h("main", { class: "library" }, h("h1", {}, "Your library"),
       h("div", { class: "blank" }, h("p", {}, "Keep track of who is who in every story you follow, without spoiling yourself. Add a fiction, or look around the demo stories first."),
-        h("div", { class: "row" }, add, demo)));
+        h("div", { class: "row" }, add, bring, demo)));
   }
 
   const list = h("ul", { class: "shelf" });
@@ -47,7 +50,7 @@ export function libraryView(fictions, { hue, link, reload }) {
     options.map(([v, l]) => h("option", { value: v, selected: v === chosen[key] }, l)));
   draw();
   return h("main", { class: "library" },
-    h("header", { class: "row" }, h("h1", {}, "Your library"), h("span", { class: "grow" }), demo, add),
+    h("header", { class: "row" }, h("h1", {}, "Your library"), h("span", { class: "grow" }), demo, bring, add),
     h("div", { class: "row filters", role: "search" },
       h("input", { type: "search", placeholder: "Title or author", "aria-label": "Search by title or author", value: chosen.q, oninput: (e) => { chosen.q = e.target.value; draw(); } }),
       picker("Filter by status", "status", statuses), picker("Sort by", "sort", Object.entries(SORTS).map(([k, [l]]) => [k, `Sort: ${l.toLowerCase()}`])), count),
@@ -63,7 +66,8 @@ function card(f, hue, link) {
     h("h2", {}, h("a", { href: link(f.id, "refresher") }, f.title)), f.author && h("p", { class: "muted" }, f.author),
     h("p", {}, f.current_chapter ? `Read to chapter ${f.current_chapter}` : "Not started"),
     h("p", { class: "muted" }, `${status}${f.last_read_at ? `, updated ${ago(f.last_read_at)}` : ""}`),
-    f.to_review > 0 && h("p", {}, h("a", { href: link(f.id, "review") }, `${f.to_review} to review`)),
+    (f.to_review > 0 || f.to_process > 0) && h("p", { class: "row" }, f.to_review > 0 && h("a", { href: link(f.id, "review") }, `${f.to_review} to review`),
+      f.to_process > 0 && h("a", { href: link(f.id, "chapters", f.next_to_process), "aria-label": `Extract chapter ${f.next_to_process} of ${f.title}` }, `${f.to_process} to extract`)),
     h("div", { class: "row" },
       h("a", { class: "button", href: link(f.id, "refresher"), "aria-label": `${verb} ${f.title}` }, verb),
       h("a", { href: link(f.id, "chapters", f.current_chapter + 1), "aria-label": `Log chapter ${f.current_chapter + 1} of ${f.title}` }, `Log ch ${f.current_chapter + 1}`),

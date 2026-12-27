@@ -23,13 +23,13 @@ export function fictionForm(fiction, done, removed) {
       { name: "title", label: "Title", value: fiction?.title, required: true },
       { name: "author", label: "Author", value: fiction?.author },
       { name: "status", label: "Status", type: "select", options: STATUS, value: fiction?.status ?? "reading" },
-      ...(fiction ? [] : [{ name: "current_chapter", label: "Last chapter you finished", type: "number", min: 0, value: 0, required: true }]),
+      ...(fiction ? [] : [{ name: "current_chapter", label: "Last chapter you finished", type: "number", min: 0, value: 0, required: true, hint: "Started it already? You can write down what you know so far next." }]),
       { name: "source_url", label: "Story link", type: "url", value: fiction?.source_url },
       { name: "cover_url", label: "Cover image link", type: "url", value: fiction?.cover_url, hint: "Loaded from that site each time it is shown." },
     ],
     onsubmit: async (data) => {
       const result = fiction ? await api("PATCH", `/fictions/${fiction.id}`, data) : await api("POST", "/fictions", data);
-      done(fiction?.id ?? result.id);
+      done(fiction?.id ?? result.id, data);
     },
     extra: fiction && ((close) => {
       const button = document.createElement("button");

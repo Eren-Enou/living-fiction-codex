@@ -6,8 +6,8 @@ search, graph, timeline and refresher until a person accepts it.
 ## The steps
 
 1. Open a chapter you have finished and save its text, an excerpt, or a note.
-2. **Copy extraction request.** It contains the chapter's text, the entries known by that chapter, the
-   records about entries the text mentions, and the format below. Your notes are included only if you tick
+2. **Copy extraction request.** It contains the chapter's text, [what is known by that chapter](#what-a-request-contains),
+   and the format below. Your notes are included only if you tick
    the box. Theories are never included.
 3. Paste it into an assistant of your choice. **The app sends nothing anywhere.** Whatever you paste
    goes to that assistant's provider, so check you are allowed to share the text.
@@ -15,8 +15,37 @@ search, graph, timeline and refresher until a person accepts it.
    until you choose **Add to review**.
 5. Decide in the **Review** tab.
 
+A story joined late can extract the recap of its checkpoint in the same way. [A local model](LOCAL_MODELS.md)
+can take the place of steps 2 to 4.
+
 The demo stories also have a built-in extractor that returns prepared answers, so the whole path can be
 tried without any AI. It recognizes only the demo text.
+
+## What a request contains
+
+A long story's history does not fit in a request, so it is chosen, and never cut without saying so:
+
+- **Every entry** is listed with its id, name and aliases, so any reference can be settled.
+- **Entries the text mentions** also get up to 12 records: ties between them, reveals and the latest record
+  under each label first, then the most recent. One word of a name is enough if few entries share it.
+- **Open mysteries** get up to 3 records.
+- `left_out` gives the number of older records missing for each entry, and the rules explain it.
+
+The page shows the approximate size and warns above 80,000 characters (about 20,000 tokens). The choice uses
+only what the gate returns for that chapter.
+
+## Working through a backlog
+
+Chapters are processed one at a time, earliest first, because each request builds on what was accepted before.
+The app offers the earliest unfinished chapter next, and says so if you skip ahead. It never puts two
+chapters in one request.
+
+| State | Meaning |
+|---|---|
+| To extract | Has text, notes or a recap, and no proposals yet |
+| Failed | The last automatic extraction did not work. The reason is shown, and you can try again |
+| To review | Proposals are pending |
+| Processed | All are decided, or you marked it |
 
 ## Response format, version 1
 

@@ -6,9 +6,9 @@ from contextlib import closing
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from .. import authoring, backup, library, proposals, views
+from .. import authoring, backup, intake, library, maintenance, portable, proposals, views
 from ..db import Invalid, NotFound, connect
-from ..extraction import assistant, build_request
+from ..extraction import assistant, build_request, describe_size
 from ..extraction.fixture import FixtureExtractor
 from ..jsontext import decode
 from ..knowledge import chapter_texts, load
@@ -20,12 +20,12 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 RECORDS = {"entries": "entities", "assertions": "assertions", "notes": "notes"}
 
 
-def create_app(db_path):
+def create_app(db_path, local_model=None):
     app = Flask(__name__, static_folder="static", static_url_path="")
     app.json.sort_keys = False
-    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 96 * 1024 * 1024  # A book, base64 encoded.
     # Extractors that run by themselves. The external assistant is carried by the reader instead.
-    extractors = {"demo": FixtureExtractor()}
+    extractors = {"demo": FixtureExtractor(), **({"local": local_model} if local_model else {})}
 
     def write(action):
         """Run action(conn) in one transaction."""
@@ -105,8 +105,12 @@ def create_app(db_path):
     @app.get("/api/fictions")
     def fictions():
         # Each count comes through that fiction's own gate, so it cannot hint at unread chapters.
-        return jsonify([{**f, "to_review": proposals.processing(db_path, f["id"])["to_review"]}
-                        for f in read(library.list_fictions)])
+        def row(fiction):
+            done = proposals.processing(db_path, fiction["id"])
+            waiting = [n for n, state in done["chapters"].items() if state in ("waiting", "failed")]
+            return {**fiction, "to_review": done["to_review"], "to_process": len(waiting),
+                    "next_to_process": min(waiting, default=None)}
+        return jsonify([row(f) for f in read(library.list_fictions)])
 
     @app.post("/api/fictions")
     def add_fiction():
@@ -192,6 +196,12 @@ def create_app(db_path):
         write(lambda c: authoring.set_chapter(c, fiction_id, chapter, data))
         return jsonify(ok=True)
 
+    @app.post("/api/fictions/<int:fiction_id>/chapters/processed")
+    def mark_processed(fiction_id):
+        data = body()
+        write(lambda c: authoring.mark_processed(c, fiction_id, data.get("chapters")))
+        return jsonify(ok=True)
+
     @app.post("/api/fictions/<int:fiction_id>/chapters/<int:chapter>/record")
     def record_chapter(fiction_id, chapter):
         data = body()
@@ -202,9 +212,9 @@ def create_app(db_path):
 
     chapter_url = "/api/fictions/<int:fiction_id>/chapters/<int:chapter>"
 
-    def request_for(fiction_id, chapter, notes):
+    def request_for(fiction_id, chapter, notes, checkpoint):
         fiction = read(lambda c: library.get_fiction(c, fiction_id))
-        return build_request(db_path, fiction, chapter, notes)
+        return build_request(db_path, fiction, chapter, notes, checkpoint)
 
     def queued(result):
         batch_id, new = result
@@ -212,9 +222,13 @@ def create_app(db_path):
 
     @app.get(f"{chapter_url}/request")
     def extraction_request(fiction_id, chapter):
-        extraction = request_for(fiction_id, chapter, request.args.get("notes") == "1")
-        return jsonify(fiction_id=fiction_id, chapter=chapter, prompt=assistant.write_prompt(extraction),
-                       extractors=[key for key, e in extractors.items() if e.recognises(extraction.text)])
+        extraction = request_for(fiction_id, chapter, request.args.get("notes") == "1",
+                                 request.args.get("checkpoint") == "1")
+        prompt = assistant.write_prompt(extraction)
+        return jsonify(fiction_id=fiction_id, chapter=chapter, prompt=prompt,
+                       size=describe_size(prompt, extraction.context),
+                       extractors=[{"id": key, "name": e.name} for key, e in extractors.items()
+                                   if e.recognises(extraction.text)])
 
     @app.post(f"{chapter_url}/preview")
     def preview_response(fiction_id, chapter):
@@ -230,12 +244,19 @@ def create_app(db_path):
 
     @app.post(f"{chapter_url}/extract")
     def extract(fiction_id, chapter):
-        extractor = extractors.get(str(body().get("extractor")))
+        data = body()
+        extractor = extractors.get(str(data.get("extractor")))
         if extractor is None:
             raise Invalid("Unknown extractor.")
-        response = extractor.extract(request_for(fiction_id, chapter, False))
-        return queued(write(lambda c: proposals.import_response(
-            c, db_path, fiction_id, chapter, response, extractor.name, extractor.origin)))
+        extraction = request_for(fiction_id, chapter, data.get("notes") is True, data.get("checkpoint") is True)
+        try:
+            response = extractor.extract(extraction)
+            result = write(lambda c: proposals.import_response(
+                c, db_path, fiction_id, chapter, response, extractor.name, extractor.origin))
+        except Invalid as problem:  # Kept with the chapter, so it can be found and tried again.
+            write(lambda c: proposals.set_error(c, fiction_id, chapter, str(problem)))
+            raise
+        return queued(result)
 
     @app.patch("/api/fictions/<int:fiction_id>/proposals/<int:proposal_id>")
     def edit_proposal(fiction_id, proposal_id):
@@ -256,6 +277,94 @@ def create_app(db_path):
     def reverse_batch(fiction_id, batch_id):
         write(lambda c: proposals.reverse(c, fiction_id, batch_id))
         return jsonify(ok=True)
+
+    # Checkpoints, bulk intake, corrections and world files
+
+    fiction_url = "/api/fictions/<int:fiction_id>"
+
+    @app.post(f"{fiction_url}/checkpoint")
+    def checkpoint(fiction_id):
+        data = body()
+        return jsonify(chapter=write(lambda c: authoring.set_checkpoint(c, fiction_id, data)))
+
+    @app.delete(f"{fiction_url}/checkpoint/<int:chapter>")
+    def forget_checkpoint(fiction_id, chapter):
+        write(lambda c: authoring.remove_checkpoint(c, fiction_id, chapter))
+        return jsonify(ok=True)
+
+    def drafts(data):
+        return intake.read(str(data.get("source")), data.get("content"), data.get("as_notes") is True)
+
+    @app.post(f"{fiction_url}/intake/preview")
+    def preview_intake(fiction_id):
+        data = body()
+        found = drafts(data)
+        return jsonify(read(lambda c: intake.preview(c, fiction_id, found, data.get("numbers"),
+                                                     data.get("reveal") is True)))
+
+    @app.post(f"{fiction_url}/intake")
+    def run_intake(fiction_id):
+        data = body()
+        found = drafts(data)
+        return jsonify(write(lambda c: intake.run(c, fiction_id, data["source"], found, data.get("numbers"))))
+
+    @app.get(f"{fiction_url}/imports")
+    def imports(fiction_id):
+        return jsonify(read(lambda c: intake.history(c, fiction_id)))
+
+    @app.post(f"{fiction_url}/imports/<int:import_id>/undo")
+    def undo_import(fiction_id, import_id):
+        write(lambda c: intake.undo(c, fiction_id, import_id))
+        return jsonify(ok=True)
+
+    @app.get(f"{fiction_url}/duplicates")
+    def duplicates(fiction_id):
+        known = load(db_path, fiction_id, number("chapter"))
+        return jsonify(fiction_id=fiction_id, chapter=known["chapter"], pairs=maintenance.suspects(known))
+
+    @app.post(f"{fiction_url}/entries/<int:entry_id>/merge")
+    def merge(fiction_id, entry_id):
+        duplicate = body().get("duplicate_id")
+        write(lambda c: maintenance.merge(c, fiction_id, entry_id, duplicate))
+        return jsonify(ok=True)
+
+    @app.post(f"{fiction_url}/entries/<int:entry_id>/separate")
+    def separate(fiction_id, entry_id):
+        write(lambda c: maintenance.separate(c, fiction_id, entry_id))
+        return jsonify(ok=True)
+
+    @app.post(f"{fiction_url}/renumber")
+    def renumber(fiction_id):
+        data = body()
+        actions = {
+            "insert": lambda c: maintenance.insert_chapters(
+                c, fiction_id, data.get("at"), data.get("count", 1), data.get("title") or ""),
+            "remove": lambda c: maintenance.remove_chapter(c, fiction_id, data.get("at"))}
+        if data.get("action") not in actions:
+            raise Invalid("Choose whether to insert or remove a chapter.")
+        saved = backup.create(db_path, label="before-renumber")
+        write(actions[data["action"]])
+        return jsonify(backup=str(saved))
+
+    @app.get(f"{fiction_url}/export")
+    def export(fiction_id):
+        """A download, so knowledge past the reader's progress never reaches a page."""
+        fiction = read(lambda c: library.get_fiction(c, fiction_id))
+        options = {"text": request.args.get("text") != "0", "notes": request.args.get("notes") != "0"}
+        if request.args.get("contents") == "everything":
+            document, label = read(lambda c: portable.export_everything(c, fiction_id, **options)), "SPOILERS full history"
+        else:
+            document = portable.export_known(db_path, fiction, number("chapter"), **options)
+            label = f"as of chapter {document['fiction']['current_chapter']}"
+        response = jsonify(document)
+        name = "".join(c for c in fiction["title"] if c.isalnum() or c in " -_").strip() or "world"
+        response.headers.set("Content-Disposition", "attachment", filename=f"{name} ({label}).json")
+        return response
+
+    @app.post("/api/import")
+    def import_world():
+        document = body().get("world")
+        return jsonify(id=write(lambda c: portable.import_world(c, document))), 201
 
     creators = {"entries": authoring.create_entry, "assertions": authoring.add_assertion,
                 "notes": authoring.add_note}
