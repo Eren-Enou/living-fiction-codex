@@ -32,15 +32,20 @@ export async function api(method, path, body) {
 }
 
 let toastTimer;
-export function toast(message, action, run) {
+// Messages can name things, so leaving a view clears them, unless keep is set.
+export function toast(message, action, run, keep = false) {
   const box = document.getElementById("toast");
   const close = () => box.replaceChildren();
   box.replaceChildren(h("div", { class: "toast" }, message,
     action && h("button", { onclick: () => { close(); run(); } }, action)));
+  box.dataset.keep = keep ? "yes" : "";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(close, action ? 10000 : 4000);
 }
-toast.clear = () => document.getElementById("toast").replaceChildren();
+toast.clear = () => {
+  const box = document.getElementById("toast");
+  if (!box.dataset.keep) box.replaceChildren();
+};
 
 // fields: {name, label, type, value, options, required, hint, when(values), suggestions}
 export function openForm({ title, intro, fields, submit = "Save", onsubmit, extra }) {

@@ -44,7 +44,7 @@ export function fictionForm(fiction, done, removed) {
         toast(`Removed ${fiction.title}.`, "Undo", async () => {
           await api("POST", `/fictions/${fiction.id}/restore`);
           removed();
-        });
+        }, true);
       };
       return button;
     }),
