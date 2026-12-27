@@ -193,6 +193,12 @@ class Renumbering(WorldCase):
             intake.undo(self.conn, self.fiction, done["import_id"])
         self.assertIsNone(self.conn.execute("SELECT 1 FROM chapters WHERE title = 'Later'").fetchone())
 
+    def test_a_range_starting_at_a_removed_chapter_starts_at_the_next(self):
+        with self.conn:
+            authoring.set_checkpoint(self.conn, self.fiction, {"recap": "R", "since": 40})
+            maintenance.remove_chapter(self.conn, self.fiction, 40)
+        self.assertEqual(self.at()["checkpoints"][0], {"chapter": 99, "since": 40, "recap": "R"})
+
     def test_out_of_range_is_refused(self):
         for action in (lambda: maintenance.insert_chapters(self.conn, self.fiction, 0), lambda: maintenance.insert_chapters(self.conn, self.fiction, 102),
                        lambda: maintenance.insert_chapters(self.conn, self.fiction, 5, 0), lambda: maintenance.remove_chapter(self.conn, self.fiction, 101),

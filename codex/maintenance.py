@@ -151,7 +151,8 @@ def _shift(conn, fiction_id, at, by):
     key = {"f": fiction_id, "at": at, "by": by, "away": _AWAY}
     # Foreign keys carry entries, records, notes, batches and imports along.
     conn.execute("UPDATE chapters SET number = number + :away WHERE fiction_id = :f AND number >= :at", key)
-    conn.execute("UPDATE checkpoints SET since = since + :by WHERE fiction_id = :f AND since >= :at", key)
+    # When a chapter is removed, the one after it takes its number, so a range starting there still does.
+    conn.execute("UPDATE checkpoints SET since = since + :by WHERE fiction_id = :f AND since >= :at + (:by < 0)", key)
     conn.execute("UPDATE chapters SET number = number - :away + :by WHERE fiction_id = :f AND number >= :away", key)
     _redate(conn, fiction_id, lambda n: n + by if n >= at else n)
     # Finished chapters stay finished, though their numbers change.
