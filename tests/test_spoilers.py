@@ -82,6 +82,7 @@ class HiddenIdentity(WorldCase):
         tobin = find(world, "Tobin")
         self.assertEqual((tobin["aliases"], tobin["merged_ids"]), (["The Mask"], [self.mask]))
         self.assertEqual(world["relationships"][0]["object"], self.tobin)
+        self.assertIn("The Mask is really Tobin", [m["text"] for m in search(world, "mask")[0]["matches"]])
 
     def test_false_reveal_separates_again(self):
         self.fact(self.mask, "truth", "Someone else entirely", 60,

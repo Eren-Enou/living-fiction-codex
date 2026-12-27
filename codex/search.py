@@ -20,7 +20,7 @@ def search(world, query, limit=30):
 
     results = []
     for entry in world["entries"]:
-        records = [_record(a, names) for a in entry["history"]] + notes.get(entry["id"], [])
+        records = [_record(a, names, world["own_names"]) for a in entry["history"]] + notes.get(entry["id"], [])
         title = _fold(entry["name"])
         everything = " ".join([title] + [_fold(f"{label} {body}") for label, body, _ in records])
         if not all(w in everything for w in words):
@@ -49,10 +49,12 @@ def search(world, query, limit=30):
     return [r[2] for r in results[:limit]]
 
 
-def _record(a, names):
+def _record(a, names, own_names):
     if a["object"]:
-        joiner = "is really" if a["kind"] == "identity" else a["predicate"]
-        body = f"{names[a['subject']]} {joiner} {names[a['object']]}"
+        if a["kind"] == "identity":
+            body = f"{own_names.get(a['subject_id'])} is really {own_names.get(a['object_id'])}"
+        else:
+            body = f"{names[a['subject']]} {a['predicate']} {names[a['object']]}"
         return a["kind"], f"{body}: {a['value']}" if a["value"] else body, a["known_from"]
     return ("name" if a["kind"] == "name" else a["predicate"]), a["value"], a["known_from"]
 

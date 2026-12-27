@@ -34,6 +34,10 @@ def project(chapter, entities, assertions, links, chapters, notes):
         if e["id"] != entry["id"]:
             entry["merged_ids"].append(e["id"])
 
+    # Each entity's own name, which stays distinct after a merge: "The Heron is really Corin".
+    own_names = {a["subject_id"]: a["value"] for a in assertions
+                 if a["kind"] == "name" and a["predicate"] == "primary" and a["state"] == "current"}
+
     for a in assertions:
         a["subject"] = root[a["subject_id"]]
         a["object"] = root[a["object_id"]] if a["object_id"] else None
@@ -55,6 +59,7 @@ def project(chapter, entities, assertions, links, chapters, notes):
     return {
         "chapter": chapter,
         "entries": sorted(entries.values(), key=lambda e: e["name"].casefold()),
+        "own_names": own_names,
         "relationships": [
             a for a in assertions
             if a["kind"] == "relationship" and a["state"] == "current"
