@@ -1,6 +1,6 @@
 # Roadmap
 
-## Milestone 1: vertical slice
+## Milestone 1: vertical slice (done)
 
 1. Schema with isolation and temporal constraints
 2. Spoiler gate and projection
@@ -14,7 +14,7 @@
 
 - Export and import a world as JSON; database backup
 - Chapter insertion and renumbering
-- Conflict linking from the UI (the data layer supports it already)
+- Merge tools for duplicate entries that were a mistake, not a reveal
 - Volumes or arcs
 
 ## Milestone 3: ingestion with review

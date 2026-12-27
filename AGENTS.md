@@ -1,0 +1,38 @@
+# Working on this project
+
+Every fiction is an independent world, and every chapter advances the reader's knowledge of it.
+
+## Rules that must hold
+
+1. **Read knowledge only through `gate.open_gate`** (normally via `knowledge.load`). Never read
+   `entities`, `assertions`, `assertion_links`, `chapters` or `notes` with a normal connection in order
+   to show them. Do not loosen the authorizer to make a query work; add a scoped view.
+2. **Filter in the data layer.** The browser must never receive something it is expected to hide.
+3. **Error messages, counts and warnings can spoil.** Do not mention records beyond the viewed chapter.
+4. **Fictions never mix.** New tables that hold knowledge need `fiction_id`, composite foreign keys, a
+   scoped view, and a place in the "every chapter of the demo" test.
+5. **Nothing overwrites verified knowledge silently.** AI output becomes a reviewed proposal first.
+6. **No automated Royal Road access.** See "Royal Road" in `docs/ARCHITECTURE.md`.
+
+## Layout
+
+- `codex/gate.py`: scoped reads. `codex/knowledge.py`: pure projection. `search.py` and `refresher.py`
+  take a projection.
+- `codex/library.py`, `codex/authoring.py`: validated writes. The caller owns the transaction.
+- `codex/web/api.py`: HTTP. `codex/web/static`: plain ES modules, no build step.
+- `codex/sources/demo.py`: synthetic story. Keep fixtures original; never commit real chapter text.
+
+## Commands
+
+```powershell
+uv run python -m unittest
+uv run python -m codex --db data/dev.db
+```
+
+## Conventions
+
+- `known_from` is when the reader learns something, not when it happened.
+- Change the schema by appending a script to `MIGRATIONS` in `codex/db.py`. Do not edit a released one.
+- Build DOM with `h()` from `dom.js`; never use `innerHTML`.
+- Flask is the only runtime dependency. Record the reason in `docs/DECISIONS.md` before adding another.
+- After changing a safeguard, break it on purpose and check that a test fails.
