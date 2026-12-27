@@ -1,0 +1,232 @@
+"""Creating, editing and deleting knowledge.
+
+Functions return ids, never stored content, and error messages never describe records the reader may
+not have reached. Callers own the transaction.
+"""
+
+from .db import Invalid, NotFound
+from .knowledge import can_supersede
+from .library import get_fiction, text, whole_number
+
+KINDS = ("character", "faction", "location", "species", "power", "item", "event", "term", "mystery")
+ASSERTION_KINDS = ("name", "fact", "relationship", "identity")
+CHOICES = {
+    "basis": ("narrative", "interpretation", "theory"),
+    "status": ("unverified", "verified"),
+    "origin": ("reader", "ai", "import"),
+}
+LINK_MODES = ("changed", "corrected", "conflicts")
+
+
+def ensure_chapter(conn, fiction_id, number):
+    whole_number(number, "Chapter")
+    conn.execute("INSERT OR IGNORE INTO chapters (fiction_id, number) VALUES (?, ?)",
+                 (fiction_id, number))
+    return number
+
+
+def set_chapter(conn, fiction_id, number, data):
+    get_fiction(conn, fiction_id)
+    ensure_chapter(conn, fiction_id, number)
+    for field in ("title", "body"):
+        if field in data:
+            conn.execute(f"UPDATE chapters SET {field} = ? WHERE fiction_id = ? AND number = ?",
+                         (text(data[field], field.capitalize()), fiction_id, number))
+
+
+# Entries
+
+def create_entry(conn, fiction_id, data):
+    progress = get_fiction(conn, fiction_id)["current_chapter"]
+    kind = data.get("kind")
+    if kind not in KINDS:
+        raise Invalid("Choose what kind of entry this is.")
+    name = text(data.get("name", ""), "Name", required=True)
+    chapter = ensure_chapter(conn, fiction_id, data.get("introduced_in", progress))
+    entity_id = conn.execute(
+        "INSERT INTO entities (fiction_id, kind, introduced_in) VALUES (?, ?, ?)",
+        (fiction_id, kind, chapter)).lastrowid
+    shared = {k: data[k] for k in ("status", "origin", "source_note") if k in data}
+    add_assertion(conn, fiction_id, {**shared, "kind": "name", "predicate": "primary",
+                                     "subject_id": entity_id, "value": name, "known_from": chapter})
+    if summary := text(data.get("summary", ""), "Description"):
+        add_assertion(conn, fiction_id, {**shared, "kind": "fact", "predicate": "description",
+                                         "subject_id": entity_id, "value": summary,
+                                         "known_from": chapter})
+    return entity_id
+
+
+def update_entry(conn, fiction_id, entity_id, data):
+    entity = _live(conn, "entities", fiction_id, entity_id)
+    if "kind" in data:
+        if data["kind"] not in KINDS:
+            raise Invalid("Choose what kind of entry this is.")
+        conn.execute("UPDATE entities SET kind = ? WHERE id = ?", (data["kind"], entity_id))
+    if "introduced_in" in data:
+        chapter = ensure_chapter(conn, fiction_id, data["introduced_in"])
+        conn.execute("UPDATE entities SET introduced_in = ? WHERE id = ?", (chapter, entity_id))
+        # What was learned at the introduction moves with it.
+        conn.execute("UPDATE assertions SET known_from = ? WHERE subject_id = ? AND known_from = ?",
+                     (chapter, entity_id, entity["introduced_in"]))
+        _require_name(conn, entity_id)
+
+
+# Assertions
+
+def add_assertion(conn, fiction_id, data):
+    progress = get_fiction(conn, fiction_id)["current_chapter"]
+    if data.get("kind") not in ASSERTION_KINDS:
+        raise Invalid("Unknown kind of record.")
+    # A thought recorded without a date is informed by everything read so far.
+    row = _clean_assertion(conn, fiction_id, {"known_from": progress, **data})
+    columns = ("fiction_id", *row)
+    assertion_id = conn.execute(
+        f"INSERT INTO assertions ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        (fiction_id, *row.values())).lastrowid
+    for link in data.get("links", ()):
+        link_assertions(conn, fiction_id, assertion_id, link)
+    return assertion_id
+
+
+def update_assertion(conn, fiction_id, assertion_id, data):
+    before = _live(conn, "assertions", fiction_id, assertion_id)
+    editable = ("predicate", "value", "object_id", "known_from", "basis", "status", "source_note")
+    row = _clean_assertion(conn, fiction_id,
+                           {**before, **{k: data[k] for k in editable if k in data}})
+    if row["basis"] != "narrative" and conn.execute(
+            "SELECT 1 FROM assertion_links WHERE source_id = ? AND mode <> 'conflicts'",
+            (assertion_id,)).fetchone():
+        raise Invalid("This record replaces another. Unlink them before marking it as a guess.")
+    conn.execute(f"UPDATE assertions SET {', '.join(f'{k} = ?' for k in row)} WHERE id = ?",
+                 (*row.values(), assertion_id))
+    for link in data.get("links", ()):
+        link_assertions(conn, fiction_id, assertion_id, link)
+    _require_name(conn, before["subject_id"])
+
+
+def _clean_assertion(conn, fiction_id, data):
+    kind = data["kind"]
+    row = {"kind": kind, "subject_id": data.get("subject_id"), "object_id": None}
+    subject = _live(conn, "entities", fiction_id, row["subject_id"])
+    row["known_from"] = ensure_chapter(conn, fiction_id, data["known_from"])
+    row["source_note"] = text(data.get("source_note") or "", "Source")
+    for field, choices in CHOICES.items():
+        row[field] = data.get(field, choices[0])
+        if row[field] not in choices:
+            raise Invalid(f"Unknown {field}.")
+    if row["basis"] != "narrative" and row["status"] == "verified":
+        raise Invalid("Only what the text states can be verified. Theories and interpretations cannot.")
+
+    needs_label = kind in ("fact", "relationship")
+    row["predicate"] = text(data.get("predicate") or "", "Label", required=needs_label)
+    row["value"] = text(data.get("value") or "", "Text", required=kind in ("name", "fact"))
+    if kind == "name":
+        row["predicate"] = row["predicate"] or "alias"
+        if row["predicate"] not in ("primary", "alias"):
+            raise Invalid("A name is either primary or an alias.")
+        if row["basis"] != "narrative":
+            raise Invalid("Names come from the text. Record a guess about identity as a theory.")
+
+    introduced = subject["introduced_in"]
+    if kind in ("relationship", "identity"):
+        other = _live(conn, "entities", fiction_id, data.get("object_id"))
+        if other["id"] == subject["id"]:
+            raise Invalid("An entry cannot be linked to itself.")
+        row["object_id"] = other["id"]
+        introduced = max(introduced, other["introduced_in"])
+    if row["known_from"] < introduced:
+        raise Invalid("Nothing can be known about an entry before the chapter that introduces it.")
+    return row
+
+
+def _require_name(conn, entity_id):
+    named = conn.execute(
+        """SELECT 1 FROM assertions a JOIN entities e ON e.id = a.subject_id
+           WHERE e.id = ? AND a.kind = 'name' AND a.predicate = 'primary'
+             AND a.deleted_at IS NULL AND a.known_from <= e.introduced_in""", (entity_id,)).fetchone()
+    if not named:
+        raise Invalid("An entry needs a main name from the chapter that introduces it. "
+                      "Edit that name instead.")
+
+
+# Links between assertions
+
+def link_assertions(conn, fiction_id, source_id, link):
+    mode = link.get("mode")
+    if mode not in LINK_MODES:
+        raise Invalid("Choose how the two records relate.")
+    source = _live(conn, "assertions", fiction_id, source_id)
+    target = _live(conn, "assertions", fiction_id, link.get("target_id"))
+    if source["id"] == target["id"]:
+        raise Invalid("A record cannot replace itself.")
+    if mode != "conflicts":
+        if not can_supersede(source["basis"], target["basis"]):
+            raise Invalid("A theory or interpretation cannot replace what the text states. "
+                          "Mark them as conflicting instead.")
+        if target["known_from"] > source["known_from"]:
+            raise Invalid("A record can only replace something learned in the same chapter or earlier.")
+        if conn.execute(
+                """WITH RECURSIVE older(id) AS (
+                       SELECT ? UNION
+                       SELECT l.target_id FROM assertion_links l JOIN older ON l.source_id = older.id
+                       WHERE l.mode <> 'conflicts')
+                   SELECT 1 FROM older WHERE id = ?""", (target["id"], source["id"])).fetchone():
+            raise Invalid("Those records already replace each other the other way round.")
+    conn.execute("INSERT OR REPLACE INTO assertion_links VALUES (?, ?, ?, ?)",
+                 (fiction_id, source["id"], target["id"], mode))
+
+
+def unlink_assertions(conn, fiction_id, source_id, target_id):
+    if not conn.execute(
+            "DELETE FROM assertion_links WHERE fiction_id = ? AND source_id = ? AND target_id = ?",
+            (fiction_id, source_id, target_id)).rowcount:
+        raise NotFound("Those records are not linked.")
+
+
+# Notes
+
+def add_note(conn, fiction_id, data):
+    progress = get_fiction(conn, fiction_id)["current_chapter"]
+    chapter = ensure_chapter(conn, fiction_id, data.get("chapter", progress))
+    entity_id = data.get("entity_id")
+    if entity_id is not None:
+        if chapter < _live(conn, "entities", fiction_id, entity_id)["introduced_in"]:
+            raise Invalid("That entry is not introduced yet in the chapter you chose.")
+    return conn.execute(
+        "INSERT INTO notes (fiction_id, entity_id, chapter, body) VALUES (?, ?, ?, ?)",
+        (fiction_id, entity_id, chapter, text(data.get("body", ""), "Note", required=True))).lastrowid
+
+
+def update_note(conn, fiction_id, note_id, data):
+    note = _live(conn, "notes", fiction_id, note_id)
+    body = text(data.get("body", note["body"]), "Note", required=True)
+    chapter = ensure_chapter(conn, fiction_id, data.get("chapter", note["chapter"]))
+    conn.execute("UPDATE notes SET body = ?, chapter = ? WHERE id = ?", (body, chapter, note_id))
+
+
+# Deletion is reversible, and never reveals how much else depended on the record.
+
+def set_deleted(conn, table, fiction_id, record_id, deleted):
+    assert table in ("entities", "assertions", "notes")
+    row = _find(conn, table, fiction_id, record_id)
+    conn.execute(f"UPDATE {table} SET deleted_at = CASE WHEN ? THEN datetime('now') END WHERE id = ?",
+                 (deleted, record_id))
+    if table == "assertions":
+        _require_name(conn, row["subject_id"])
+
+
+def _find(conn, table, fiction_id, record_id):
+    row = None
+    if isinstance(record_id, int):
+        row = conn.execute(f"SELECT * FROM {table} WHERE fiction_id = ? AND id = ?",
+                           (fiction_id, record_id)).fetchone()
+    if row is None:
+        raise NotFound("That record does not exist in this fiction.")
+    return dict(row)
+
+
+def _live(conn, table, fiction_id, record_id):
+    row = _find(conn, table, fiction_id, record_id)
+    if row["deleted_at"]:
+        raise NotFound("That record was deleted.")
+    return row

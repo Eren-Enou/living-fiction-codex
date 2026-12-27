@@ -1,0 +1,9 @@
+[project]
+name = "living-fiction-codex"
+version = "0.1.0"
+description = "A local-first, spoiler-aware companion for long-running web fiction"
+requires-python = ">=3.12"
+dependencies = ["flask>=3.0"]
+
+[tool.uv]
+package = false
