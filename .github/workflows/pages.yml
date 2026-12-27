@@ -1,0 +1,28 @@
+# Publishes the phone app's program files. Reading data is never in the repository.
+name: Publish phone app
+on:
+  push:
+    branches: [main]
+    paths: ["phone/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse files that installed copies would not notice
+        run: python3 tools/stamp_phone.py && git diff --exit-code phone/sw.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: phone
+      - id: deploy
+        uses: actions/deploy-pages@v4
