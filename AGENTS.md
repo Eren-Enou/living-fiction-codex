@@ -36,3 +36,13 @@ uv run python -m codex --db data/dev.db
 - Build DOM with `h()` from `dom.js`; never use `innerHTML`.
 - Flask is the only runtime dependency. Record the reason in `docs/DECISIONS.md` before adding another.
 - After changing a safeguard, break it on purpose and check that a test fails.
+
+## Keeping GitHub current
+
+The repository is <https://github.com/Eren-Enou/living-fiction-codex>. It is public.
+
+- When a unit of work is finished and the tests pass, commit it to `main` with a descriptive message and
+  push. Never force-push.
+- Update the README and `docs/` in the same piece of work as the behavior they describe.
+- Before pushing, check that nothing personal is included: databases, real chapter text, local paths, or
+  email addresses. Commits use the GitHub no-reply address set in this repository's git config.
