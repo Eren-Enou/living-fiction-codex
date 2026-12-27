@@ -13,7 +13,7 @@ from .db import Invalid, NotFound
 
 VIEWS = {
     "visible_chapters": """
-        SELECT c.number, c.title, c.body
+        SELECT c.number, c.title, c.body, c.source_url, c.processed_at
         FROM main.chapters c JOIN temp.scope s
           ON c.fiction_id = s.fiction_id AND c.number <= s.chapter""",
     "visible_entities": """
@@ -40,6 +40,19 @@ VIEWS = {
           ON n.fiction_id = s.fiction_id AND n.chapter <= s.chapter
         WHERE n.deleted_at IS NULL
           AND (n.entity_id IS NULL OR n.entity_id IN (SELECT id FROM temp.visible_entities))""",
+    # The review queue. Candidates only: knowledge.py must never read these.
+    "visible_batches": """
+        SELECT b.id, b.chapter, b.extractor, b.origin, b.fingerprint, b.created_at
+        FROM main.batches b JOIN temp.scope s
+          ON b.fiction_id = s.fiction_id AND b.chapter <= s.chapter""",
+    "visible_proposals": """
+        SELECT p.id, p.batch_id, p.key, p.kind, p.data, p.state
+        FROM main.proposals p
+        WHERE p.batch_id IN (SELECT id FROM temp.visible_batches)""",
+    "visible_results": """
+        SELECT r.id, r.proposal_id, r.entity_id, r.assertion_id
+        FROM main.proposal_results r
+        WHERE r.proposal_id IN (SELECT id FROM temp.visible_proposals)""",
 }
 
 

@@ -28,19 +28,26 @@ def text(value, label, required=False):
     return value
 
 
+def web_link(value, label="Link"):
+    value = text(value, label)
+    if value:
+        try:
+            parts = urlsplit(value)
+        except ValueError:
+            parts = None
+        if not parts or parts.scheme not in ("http", "https") or not parts.netloc:
+            raise Invalid("Links must start with http:// or https://.")
+    return value
+
+
 def _clean(data):
     clean = {k: text(data[k], k.replace("_", " ").capitalize(), k == "title")
              for k in FIELDS if k in data}
     if clean.get("status", "planned") not in STATUSES:
         raise Invalid("Unknown reading status.")
     for key in ("cover_url", "source_url"):
-        if clean.get(key):
-            try:
-                parts = urlsplit(clean[key])
-            except ValueError:
-                parts = None
-            if not parts or parts.scheme not in ("http", "https") or not parts.netloc:
-                raise Invalid("Links must start with http:// or https://.")
+        if key in clean:
+            web_link(clean[key])
     return clean
 
 

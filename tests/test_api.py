@@ -1,3 +1,7 @@
+import json
+from pathlib import Path
+
+from codex import library
 from codex.web.api import create_app
 from tests.support import WorldCase
 
@@ -58,6 +62,66 @@ class Api(WorldCase):
                                  (self.http.get("/nope"), 404)):
             self.assertEqual(response.status_code, status)
             self.assertTrue(response.json["error"])
+
+    def test_extract_review_and_reverse(self):
+        with self.conn:
+            library.set_progress(self.conn, self.fiction, 3)
+        chapter = f"{self.base}/chapters/3"
+        self.post("/chapters/3/record", title="Three", body="Mara steals the cup.", note="Hm.")
+        asked = self.http.get(chapter + "/request").json
+        self.assertIn("Mara steals the cup.", asked["prompt"])
+        self.assertEqual(asked["extractors"], [])
+        self.assertNotIn("Hm.", asked["prompt"])
+        self.assertIn("Hm.", self.http.get(chapter + "/request?notes=1").json["prompt"])
+        response = json.dumps({"format": "codex-proposals", "version": 1, "fiction": "Test", "chapter": 3,
+                               "entities": [{"key": "m", "kind": "character", "name": "Mara"}],
+                               "facts": [{"entry": "m", "label": "crime", "text": "Theft", "basis": "narrative"}]})
+        self.assertEqual(len(self.post("/chapters/3/preview", response=response).json["proposals"]), 2)
+        self.assertEqual(self.http.get(self.base + "/review").json["batches"], [])
+        first = self.post("/chapters/3/import", response=response)
+        again = self.post("/chapters/3/import", response=response)
+        self.assertEqual((first.status_code, again.status_code, again.json["new"]), (201, 200, False))
+        self.assertEqual(self.http.get("/api/fictions").json[0]["to_review"], 2)
+        batch = self.http.get(self.base + "/review").json["batches"][0]
+        ids = [p["id"] for p in batch["proposals"]]
+        refused = self.post("/proposals/accept", ids=ids[1:])
+        self.assertEqual((refused.status_code, len(refused.json["details"])), (400, 1))
+        self.http.patch(f"{self.base}/proposals/{ids[1]}", json={"value": "Petty theft"})
+        self.assertEqual(self.post("/proposals/accept", ids=ids).status_code, 200)
+        world = self.http.get(self.base + "/world").json
+        self.assertEqual(world["entries"][0]["facts"][0]["value"], "Petty theft")
+        self.assertEqual(world["processing"], {"chapters": {"3": "done"}, "to_review": 0})
+        self.assertEqual(self.http.get(self.base + "/world?chapter=2").json["entries"], [])
+        self.post(f"/batches/{batch['id']}/reverse")
+        self.assertEqual(self.http.get(self.base + "/world").json["entries"], [])
+
+    def test_bad_extraction_input_is_explained(self):
+        for path, data in (("/chapters/3/import", {}), ("/chapters/3/import", {"response": 5}),
+                           ("/chapters/3/preview", {"response": "x"}), ("/chapters/3/extract", {"extractor": ["x"]}),
+                           ("/chapters/3/extract", {"extractor": "demo"}), ("/proposals/accept", {}),
+                           ("/proposals/accept", {"ids": ["1"]}), ("/proposals/reject", {"ids": []}),
+                           ("/chapters/3/record", {"developments": "x"}),
+                           ("/chapters/3/record", {"source_url": "javascript:x"})):
+            with self.subTest(path, data=data):
+                answer = self.post(path, **data)
+                self.assertEqual(answer.status_code, 400)
+                self.assertTrue(answer.json["error"])
+
+    def test_library_counts_respect_progress(self):
+        response = {"format": "codex-proposals", "version": 1, "fiction": "Test", "chapter": 90,
+                    "entities": [{"key": "m", "kind": "character", "name": "Mara"}]}
+        self.post("/chapters/90/import", response=response)
+        self.assertEqual(self.http.get("/api/fictions").json[0]["to_review"], 1)
+        self.post("/progress", chapter=50)
+        self.assertEqual(self.http.get("/api/fictions").json[0]["to_review"], 0)
+        self.assertNotIn("90", self.http.get(self.base + "/world").text)
+
+    def test_demos_and_backup(self):
+        ids = self.http.post("/api/demo", json={}).json["ids"]
+        counts = {f["id"]: f["to_review"] for f in self.http.get("/api/fictions").json}
+        self.assertEqual([counts[i] > 0 for i in ids], [False, True])
+        made = self.http.post("/api/backup", json={})
+        self.assertEqual((made.status_code, Path(made.json["file"]).is_file()), (201, True))
 
     def test_malformed_ids_and_links_are_refused(self):
         entry = self.entry("A", 1)

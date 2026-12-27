@@ -11,7 +11,11 @@ MIGRATIONS = [Path(__file__).with_name(name) for name in (
 
 
 class Invalid(ValueError):
-    """The request breaks a rule. The message is shown to the reader."""
+    """The request breaks a rule. The message, and any details, are shown to the reader."""
+
+    def __init__(self, message, details=()):
+        super().__init__(message)
+        self.details = list(details)
 
 
 class NotFound(LookupError):

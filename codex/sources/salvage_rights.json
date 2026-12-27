@@ -1,0 +1,359 @@
+{
+ "title": "Salvage Rights",
+ "author": "Synthetic demonstration",
+ "chapters": [
+  {
+   "title": "Berth Nine",
+   "text": "Odile Renn signs onto the salvage tug Patience as third rigger, because nobody else will have her. Captain Teo Marsh reads her papers twice. \"Renn,\" he says. \"Like Ines Renn?\" Her sister went down with the Halcyon six years ago, and Odile says so. The ship's pilot mind, Latch, wishes her a good morning at what turns out to be midnight.",
+   "response": {
+    "entities": [
+     {
+      "key": "odile",
+      "kind": "character",
+      "name": "Odile Renn",
+      "description": "A rigger nobody else would hire."
+     },
+     {
+      "key": "marsh",
+      "kind": "character",
+      "name": "Teo Marsh",
+      "description": "Captain of the salvage tug Patience.",
+      "quote": "Captain Teo Marsh reads her papers twice"
+     },
+     {
+      "key": "ines",
+      "kind": "character",
+      "name": "Ines Renn",
+      "description": "Odile's sister."
+     },
+     {
+      "key": "latch",
+      "kind": "character",
+      "name": "Latch",
+      "description": "The Patience's pilot mind. Unreliable about the time."
+     },
+     {
+      "key": "patience",
+      "kind": "location",
+      "name": "The Patience",
+      "description": "A salvage tug."
+     }
+    ],
+    "facts": [
+     {
+      "entry": "odile",
+      "label": "rank",
+      "text": "Third rigger",
+      "basis": "narrative"
+     },
+     {
+      "entry": "ines",
+      "label": "status",
+      "text": "Lost with the Halcyon six years ago",
+      "basis": "narrative"
+     }
+    ],
+    "relationships": [
+     {
+      "from": "odile",
+      "label": "sister of",
+      "to": "ines",
+      "basis": "narrative"
+     },
+     {
+      "from": "odile",
+      "label": "serves under",
+      "to": "marsh",
+      "basis": "narrative"
+     },
+     {
+      "from": "latch",
+      "label": "pilots",
+      "to": "patience",
+      "basis": "narrative"
+     }
+    ]
+   }
+  },
+  {
+   "title": "The Quiet Hull",
+   "text": "They find the Halcyon drifting with her lamps lit and her tables laid for forty. There is no crew and no sign of one leaving. On the inner deck a voice comes over Odile's suit radio. It calls itself Sparrow, says it is the last one aboard, and asks her not to tell Teo Marsh.",
+   "response": {
+    "entities": [
+     {
+      "key": "halcyon",
+      "kind": "location",
+      "name": "The Halcyon",
+      "description": "A derelict, lamps lit and tables laid for forty."
+     },
+     {
+      "key": "sparrow",
+      "kind": "character",
+      "name": "Sparrow",
+      "description": "A voice on the radio.",
+      "quote": "says it is the last one aboard"
+     },
+     {
+      "key": "crew",
+      "kind": "mystery",
+      "name": "Where is the Halcyon's crew?",
+      "description": "Forty people are gone, with no sign of leaving."
+     },
+     {
+      "key": "boarding",
+      "kind": "event",
+      "name": "Boarding the Halcyon",
+      "description": "The crew of the Patience board the wreck."
+     }
+    ],
+    "facts": [
+     {
+      "entry": "sparrow",
+      "label": "claim",
+      "text": "Says it is the last one aboard the Halcyon.",
+      "basis": "narrative"
+     },
+     {
+      "entry": "crew",
+      "label": "theory",
+      "text": "They never left the ship at all.",
+      "basis": "theory"
+     }
+    ],
+    "relationships": [
+     {
+      "from": "Odile Renn",
+      "label": "took part in",
+      "to": "boarding",
+      "basis": "narrative"
+     },
+     {
+      "from": "sparrow",
+      "label": "hides from",
+      "to": "Teo Marsh",
+      "basis": "narrative"
+     }
+    ]
+   }
+  },
+  {
+   "title": "Graded Vacuum",
+   "text": "Teo Marsh teaches Odile Renn to bear load. A rigger can take a ship's weight into the body and set it down elsewhere, he says, up to the limit of their grade, and there are six grades. Odile holds nine tonnes without shaking. He makes her second rigger on the spot and shows her how to breathe through it.",
+   "response": {
+    "entities": [
+     {
+      "key": "load",
+      "kind": "power",
+      "name": "Load-bearing",
+      "description": "Riggers take a ship's weight into the body and set it down elsewhere."
+     }
+    ],
+    "facts": [
+     {
+      "entry": "load",
+      "label": "limit",
+      "text": "There are six grades, and a rigger can bear no more than their grade.",
+      "basis": "narrative"
+     },
+     {
+      "entry": "Odile Renn",
+      "label": "rank",
+      "text": "Second rigger",
+      "basis": "narrative",
+      "replaces": [
+       {
+        "record": {
+         "entry": "Odile Renn",
+         "label": "rank"
+        },
+        "how": "changed"
+       }
+      ]
+     },
+     {
+      "entry": "Odile Renn",
+      "label": "load",
+      "text": "Held nine tonnes without shaking.",
+      "basis": "narrative"
+     }
+    ],
+    "relationships": [
+     {
+      "from": "Teo Marsh",
+      "label": "mentors",
+      "to": "Odile Renn",
+      "basis": "narrative"
+     }
+    ]
+   }
+  },
+  {
+   "title": "The Captain's Answer",
+   "text": "Odile tells the captain about the voice after all. Teo Marsh is not surprised. Sparrow is Latch, he says: the tug's own signal, bounced off a dead hull and come back strange. Latch agrees that this is so. The captain has the answer ready very quickly, and Odile writes that down.",
+   "response": {
+    "identities": [
+     {
+      "entry": "Sparrow",
+      "is": "Latch",
+      "basis": "narrative",
+      "quote": "Sparrow is Latch, he says"
+     }
+    ],
+    "facts": [
+     {
+      "entry": "Teo Marsh",
+      "label": "demeanour",
+      "text": "Had the explanation ready too quickly. He may be hiding something.",
+      "basis": "interpretation"
+     }
+    ]
+   }
+  },
+  {
+   "title": "Two Voices",
+   "text": "Latch is reading out the hull figures when Sparrow speaks over it. Two voices, at once, in two places. Whatever Sparrow is, it is not Latch. Then Odile finds the contract in the captain's desk: Teo Marsh sold the Halcyon, and everything aboard, to the Corrant Combine a week before they found her.",
+   "response": {
+    "entities": [
+     {
+      "key": "combine",
+      "kind": "faction",
+      "name": "The Corrant Combine",
+      "description": "Buyers of the Halcyon and everything aboard."
+     },
+     {
+      "key": "voices",
+      "kind": "event",
+      "name": "Two voices at once",
+      "description": "Sparrow speaks while Latch is speaking."
+     }
+    ],
+    "facts": [
+     {
+      "entry": "Sparrow",
+      "label": "nature",
+      "text": "Not Latch. The two spoke at the same moment.",
+      "basis": "narrative",
+      "quote": "it is not Latch",
+      "replaces": [
+       {
+        "record": {
+         "entry": "Sparrow",
+         "type": "identity"
+        },
+        "how": "corrected"
+       }
+      ]
+     },
+     {
+      "entry": "Teo Marsh",
+      "label": "secret",
+      "text": "Sold the Halcyon a week before finding her.",
+      "basis": "narrative"
+     }
+    ],
+    "relationships": [
+     {
+      "from": "Teo Marsh",
+      "label": "sold the Halcyon to",
+      "to": "combine",
+      "basis": "narrative"
+     },
+     {
+      "from": "Odile Renn",
+      "label": "no longer trusts",
+      "to": "Teo Marsh",
+      "basis": "narrative",
+      "replaces": [
+       {
+        "record": {
+         "entry": "Teo Marsh",
+         "label": "mentors"
+        },
+        "how": "changed"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "title": "Salvage Rights",
+   "text": "Sparrow asks Odile whether she still bites her nails. Nobody else alive would ask it. Sparrow is Ines Renn. She bore the whole crew when the hull failed, forty people taken in as load, and has been holding them for six years. Odile takes the Patience from Teo Marsh with one hand on the wheel, and tells the Combine that the wreck is occupied. The captain says he never knew. The contract says otherwise.",
+   "response": {
+    "identities": [
+     {
+      "entry": "Sparrow",
+      "is": "Ines Renn",
+      "basis": "narrative",
+      "quote": "Sparrow is Ines Renn"
+     }
+    ],
+    "facts": [
+     {
+      "entry": "Ines Renn",
+      "label": "status",
+      "text": "Alive, and holding forty people as load.",
+      "basis": "narrative",
+      "replaces": [
+       {
+        "record": {
+         "entry": "Ines Renn",
+         "label": "status"
+        },
+        "how": "corrected"
+       }
+      ]
+     },
+     {
+      "entry": "Where is the Halcyon's crew?",
+      "label": "resolution",
+      "text": "Ines took all forty in as load when the hull failed.",
+      "basis": "narrative"
+     },
+     {
+      "entry": "Odile Renn",
+      "label": "rank",
+      "text": "Captain of the Patience",
+      "basis": "narrative",
+      "replaces": [
+       {
+        "record": {
+         "entry": "Odile Renn",
+         "label": "rank"
+        },
+        "how": "changed"
+       }
+      ]
+     },
+     {
+      "entry": "Teo Marsh",
+      "label": "his account",
+      "text": "Says he never knew anyone was aboard.",
+      "basis": "narrative",
+      "key": "denial"
+     },
+     {
+      "entry": "Teo Marsh",
+      "label": "the contract",
+      "text": "Shows he knew people were aboard.",
+      "basis": "interpretation",
+      "replaces": [
+       {
+        "record": "denial",
+        "how": "conflicts"
+       }
+      ]
+     }
+    ],
+    "relationships": [
+     {
+      "from": "Odile Renn",
+      "label": "defies",
+      "to": "The Corrant Combine",
+      "basis": "narrative"
+     }
+    ]
+   }
+  }
+ ]
+}

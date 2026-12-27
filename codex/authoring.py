@@ -6,7 +6,7 @@ not have reached. Callers own the transaction.
 
 from .db import Invalid, NotFound
 from .knowledge import can_supersede
-from .library import get_fiction, text, whole_number
+from .library import get_fiction, set_progress, text, web_link, whole_number
 
 KINDS = ("character", "faction", "location", "species", "power", "item", "event", "term", "mystery")
 ASSERTION_KINDS = ("name", "fact", "relationship", "identity")
@@ -32,6 +32,54 @@ def set_chapter(conn, fiction_id, number, data):
         if field in data:
             conn.execute(f"UPDATE chapters SET {field} = ? WHERE fiction_id = ? AND number = ?",
                          (text(data[field], field.capitalize()), fiction_id, number))
+    if "source_url" in data:
+        conn.execute("UPDATE chapters SET source_url = ? WHERE fiction_id = ? AND number = ?",
+                     (web_link(data["source_url"]), fiction_id, number))
+    if "processed" in data:
+        conn.execute("UPDATE chapters SET processed_at = CASE WHEN ? THEN datetime('now') END"
+                     " WHERE fiction_id = ? AND number = ?",
+                     (bool(data["processed"]), fiction_id, number))
+
+
+def record_chapter(conn, fiction_id, number, data):
+    """Save one reading session: chapter details, a note, developments, and optionally progress.
+
+    A development names its entry by `entity_id`, or by `name` and `entry_kind` to create it. Rows that
+    use the same new name share one new entry.
+    """
+    set_chapter(conn, fiction_id, number, data)
+    if note := text(data.get("note") or "", "Note"):
+        add_note(conn, fiction_id, {"chapter": number, "body": note})
+    created = {}
+
+    def entry(ref):
+        if not isinstance(ref, dict):
+            raise Invalid("Choose who or what each development is about.")
+        if ref.get("entity_id") is not None:
+            return ref["entity_id"]
+        name = text(ref.get("name") or "", "Name", required=True)
+        if name.casefold() not in created:
+            created[name.casefold()] = create_entry(conn, fiction_id, {
+                "kind": ref.get("entry_kind"), "name": name, "introduced_in": number,
+                "summary": ref.get("summary") or "", "status": "verified"})
+        return created[name.casefold()]
+
+    developments = data.get("developments") or []
+    if not isinstance(developments, list):
+        raise Invalid("Developments must be a list.")
+    for row in developments:
+        if not isinstance(row, dict):
+            raise Invalid("Developments must be a list.")
+        subject = entry(row.get("about"))
+        if row.get("kind") in ("fact", "relationship"):
+            add_assertion(conn, fiction_id, {
+                "kind": row["kind"], "subject_id": subject, "predicate": row.get("label"),
+                "value": row.get("text"), "known_from": number, "status": "verified",
+                "object_id": entry(row.get("other")) if row["kind"] == "relationship" else None})
+        elif row.get("kind") != "entry":
+            raise Invalid("Unknown kind of development.")
+    if data.get("finished") and number > get_fiction(conn, fiction_id)["current_chapter"]:
+        set_progress(conn, fiction_id, number)
 
 
 # Entries

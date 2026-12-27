@@ -3,12 +3,15 @@
 import json
 import sqlite3
 
-from codex import authoring, library
+from codex import authoring, library, proposals
 from codex.db import Invalid, NotFound
+from codex.extraction import build_request
+from codex.extraction.assistant import write_prompt
 from codex.gate import open_gate
 from codex.refresher import refresher
 from codex.search import search
 from codex.sources.demo import load_demo
+from codex.sources.salvage import load_salvage
 from codex.knowledge import load
 from tests.support import WorldCase, find
 
@@ -108,6 +111,8 @@ class Gate(WorldCase):
             for sql in ("SELECT * FROM entities", "SELECT value FROM main.assertions",
                         "SELECT count(*) FROM assertions", "SELECT body FROM notes",
                         "SELECT * FROM chapters", "SELECT * FROM assertion_links",
+                        "SELECT * FROM batches", "SELECT count(*) FROM proposals",
+                        "SELECT snapshot FROM proposal_results",
                         "SELECT current_chapter FROM fictions", "SELECT * FROM sqlite_master",
                         "SELECT v.id FROM visible_entities v JOIN assertions a ON a.subject_id = v.id",
                         "SELECT id FROM visible_entities UNION SELECT id FROM entities"):
@@ -158,30 +163,46 @@ class Isolation(WorldCase):
                    VALUES (?, 'relationship', ?, 'knows', ?, 1)""", (self.fiction, self.here, self.there))
 
 
-class EveryChapterOfTheDemo(WorldCase):
+class EveryChapterOfTheDemos(WorldCase):
     """Compare each gated view with a world in which later chapters were never recorded."""
 
-    def setUp(self):
-        super().setUp()
-        with self.conn:
-            self.demo = load_demo(self.conn)
+    LATER = (("proposal_results", "proposal_id IN (SELECT p.id FROM proposals p JOIN batches b"
+              " ON b.id = p.batch_id WHERE b.chapter > :n)"),
+             ("proposals", "batch_id IN (SELECT id FROM batches WHERE chapter > :n)"),
+             ("batches", "chapter > :n"), ("notes", "chapter > :n"), ("assertions", "known_from > :n"),
+             ("entities", "introduced_in > :n"), ("chapters", "number > :n"))
 
-    def outputs(self, chapter):
-        world = load(self.path, self.demo, chapter)
+    def outputs(self, fiction, chapter, words):
+        world = load(self.path, fiction, chapter)
         for note in world["notes"]:
             note.pop("created_at")
-        found = {w: search(world, w) for w in
-                 ("corin", "prince", "heron", "wren", "ilse", "fire", "burned", "halloran", "page", "a")}
-        return json.dumps([world, refresher(world), found], sort_keys=True)
+        title = library.get_fiction(self.conn, fiction)["title"]
+        try:
+            prompt = write_prompt(build_request(self.path, {"id": fiction, "title": title}, chapter, True))
+        except Invalid as problem:
+            prompt = str(problem)
+        return json.dumps([world, refresher(world), [search(world, w) for w in words],
+                           proposals.load_queue(self.path, fiction, chapter),
+                           proposals.processing(self.path, fiction, chapter), prompt], sort_keys=True)
 
-    def test_future_records_change_nothing(self):
-        with_future = {n: self.outputs(n) for n in range(13)}
-        self.assertEqual(len(set(with_future.values())), 13)
-        for n in range(12, -1, -1):
+    def check(self, fiction, chapters, words):
+        with_future = {n: self.outputs(fiction, n, words) for n in range(chapters + 1)}
+        self.assertEqual(len(set(with_future.values())), chapters + 1)
+        for n in range(chapters, -1, -1):
             with self.conn:
-                for table, column in (("notes", "chapter"), ("assertions", "known_from"),
-                                      ("entities", "introduced_in"), ("chapters", "number")):
-                    self.conn.execute(f"DELETE FROM {table} WHERE fiction_id = ? AND {column} > ?",
-                                      (self.demo, n))
+                for table, later in self.LATER:
+                    self.conn.execute(f"DELETE FROM {table} WHERE fiction_id = :f AND {later}",
+                                      {"f": fiction, "n": n})
             with self.subTest(chapter=n):
-                self.assertEqual(self.outputs(n), with_future[n])
+                self.assertEqual(self.outputs(fiction, n, words), with_future[n])
+
+    def test_lantern_road(self):
+        with self.conn:
+            demo = load_demo(self.conn)
+        self.check(demo, 12, ("corin", "prince", "heron", "wren", "ilse", "fire", "halloran", "page", "a"))
+
+    def test_salvage_rights_fully_reviewed(self):
+        self.check(load_salvage(self.path, 6, 6), 6, ("sparrow", "ines", "latch", "marsh", "combine", "a"))
+
+    def test_salvage_rights_with_proposals_waiting(self):
+        self.check(load_salvage(self.path, 2, 3), 6, ("sparrow", "load", "marsh", "a"))
