@@ -123,6 +123,13 @@ class Api(WorldCase):
         made = self.http.post("/api/backup", json={})
         self.assertEqual((made.status_code, Path(made.json["file"]).is_file()), (201, True))
 
+    def test_unreadable_bodies_are_refused(self):
+        for raw in ("", "[1]", "{", '{"title": ' * 5000, '{"title": "\\ud800"}', '{"title": ' + "9" * 5000 + "}"):
+            with self.subTest(raw[:20]):
+                answer = self.http.post("/api/fictions", data=raw, content_type="application/json")
+                self.assertEqual(answer.status_code, 400)
+                self.assertTrue(answer.json["error"])
+
     def test_malformed_ids_and_links_are_refused(self):
         entry = self.entry("A", 1)
         fact = {"kind": "fact", "subject_id": entry, "predicate": "x", "value": "y", "known_from": 2}

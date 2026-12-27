@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from unittest import mock
 
 from codex import authoring, library, proposals
 from codex.db import Invalid
@@ -10,6 +11,7 @@ from codex.extraction import format as fmt
 from codex.extraction.assistant import write_prompt
 from codex.extraction.fixture import load_story
 from codex.sources.salvage import load_salvage
+from codex.jsontext import MAX_DEPTH
 from tests.support import WorldCase
 
 
@@ -22,6 +24,20 @@ class Format(WorldCase):
         with self.assertRaises(Invalid) as caught:
             fmt.parse(response, "Test", chapter)
         return " ".join([str(caught.exception), *caught.exception.details])
+
+    def test_nesting_limit_does_not_depend_on_python(self):
+        """Interpreters disagree on when nesting fails, and on the exception. The limit is ours."""
+        def nested(levels):
+            return '{"a": ' * levels + "1" + "}" * levels
+
+        self.assertIn("nested too deeply", self.errors(nested(MAX_DEPTH + 1)))
+        self.assertIn("nested too deeply", self.errors('{"a": ' + "[" * 100_000))
+        self.assertIn("not a Codex extraction response", self.errors(nested(MAX_DEPTH)))
+        brackets = json.dumps({"format": 'x\\"' + "[{" * 100})  # Inside text they are not nesting.
+        self.assertIn("not a Codex extraction response", self.errors(brackets + "[" * 100))
+        with mock.patch("json.JSONDecoder.raw_decode", side_effect=AssertionError("must not be reached")):
+            self.assertIn("nested too deeply", self.errors('{"a": ' * 5000))
+        self.assertIn("cannot be read", self.errors('{"a": ' + "9" * 5000 + "}"))
 
     def test_documented_example_is_valid(self):
         text = (Path(__file__).parents[1] / "docs" / "EXTRACTION.md").read_text(encoding="utf-8")

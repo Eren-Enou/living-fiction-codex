@@ -10,6 +10,7 @@ from .. import authoring, backup, library, proposals
 from ..db import Invalid, NotFound, connect
 from ..extraction import assistant, build_request
 from ..extraction.fixture import FixtureExtractor
+from ..jsontext import decode
 from ..knowledge import load
 from ..refresher import refresher
 from ..search import search
@@ -37,7 +38,7 @@ def create_app(db_path):
             return action(conn)
 
     def body():
-        data = request.get_json()
+        data = decode(request.get_data(as_text=True).lstrip())
         if not isinstance(data, dict):
             raise Invalid("Expected a JSON object.")
         return data
@@ -87,6 +88,10 @@ def create_app(db_path):
     @app.errorhandler(sqlite3.IntegrityError)
     def rejected(_error):
         return jsonify(error="The database rejected that change."), 400
+
+    @app.errorhandler(UnicodeError)
+    def unstorable(_error):
+        return jsonify(error="The text contains characters that cannot be stored."), 400
 
     @app.errorhandler(HTTPException)
     def http_error(error):

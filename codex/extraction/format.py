@@ -4,10 +4,9 @@ FIELDS defines the format once: the published JSON schema and the parser are bot
 This module checks shape only. Whether references make sense in a given world is review.py's job.
 """
 
-import json
-
 from ..authoring import CHOICES, KINDS, LINK_MODES
 from ..db import Invalid
+from ..jsontext import decode
 
 FORMAT, VERSION = "codex-proposals", 1
 MAX_RECORDS, MAX_TEXT, MAX_KEY = 500, 4000, 60
@@ -176,14 +175,7 @@ def _json(raw):
     start = raw.find("{")
     if start < 0:
         raise Invalid("No JSON was found. Paste the assistant's whole response.")
-    try:
-        return json.JSONDecoder().raw_decode(raw[start:])[0]
-    except json.JSONDecodeError as problem:
-        line = raw[:start].count("\n") + problem.lineno
-        raise Invalid(f"The JSON is broken near line {line}: {problem.msg}. It may have been cut off; "
-                      "ask the assistant to send it again.") from None
-    except RecursionError:
-        raise Invalid("The JSON is nested too deeply.") from None
+    return decode(raw, start)
 
 
 def _plain(value):
