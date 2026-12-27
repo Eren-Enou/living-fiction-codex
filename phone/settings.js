@@ -1,0 +1,78 @@
+// Appearance, installation, and moving data in and out.
+
+import { STORES, readFile } from "./backup.js";
+import { commit, compare, exportAll, exported, unsavedDays } from "./store.js";
+import { attempt, chips, form, h, sheet, toast } from "./ui.js";
+
+export const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const REMIND = 14;
+
+export function reminders() {
+  const days = unsavedDays(new Date()), later = Number(sessionStorage.getItem("later") ?? 0);
+  if (apple() && !installed()) {
+    return h("div", { class: "notice" }, h("p", {}, h("strong", {}, "Install before you start."), " Tap Share, then Add to Home Screen, and open Codex from there. What you enter in Safari may not carry over."));
+  }
+  if (days === null || days < REMIND || later) return null;
+  return h("div", { class: "notice" }, h("p", {}, `Your library exists only on this phone. It has been ${days} days since you saved a copy.`),
+    h("div", { class: "pair" }, h("button", { onclick: exportData }, "Export now"), h("button", { class: "text", onclick: (e) => { sessionStorage.setItem("later", "1"); e.target.closest(".notice").remove(); } }, "Later")));
+}
+
+// iOS opens the share sheet only straight after a tap, so the file is made first and shared with a second tap.
+export const exportData = () => attempt(async () => {
+  const all = await exportAll(), name = `codex-${all.exportedAt.slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(all)], name, { type: "application/json" });
+  const parts = ["titles", "sessions", "journal"].map((s) => `${all[s].length} ${WORDS[s][all[s].length === 1 ? 0 : 1]}`);
+  sheet("Export", (close) => {
+    const done = async () => { await exported(); close(); toast("Exported."); };
+    const save = () => {
+      const url = URL.createObjectURL(file);
+      h("a", { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    };
+    // The browser does not say whether the file was kept, so the reader does.
+    const kept = h("button", { class: "wide", hidden: true, onclick: () => attempt(done) }, "I have the file");
+    const share = navigator.canShare?.({ files: [file] });
+    return h("div", { class: "stack" }, h("p", {}, `One file with everything: ${parts.join(", ")}. It is not encrypted, so keep it somewhere private, such as iCloud Drive.`),
+      share && h("button", { class: "primary wide", onclick: async () => {
+        try { await navigator.share({ files: [file] }); await done(); } catch (problem) { if (problem.name !== "AbortError") toast("Sharing did not work. Try Save as a file."); }
+      } }, "Share or save to Files"),
+      h("button", { class: share ? "wide" : "primary wide", onclick: () => { save(); kept.hidden = false; } }, "Save as a file"), kept);
+  });
+});
+const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["story record", "story records"] };
+export function importFile() {
+  const input = h("input", { type: "file", accept: ".json,application/json", onchange: () => attempt(async () => {
+    const [file] = input.files;
+    if (!file) return;
+    if (file.size > 200_000_000) throw new Error("That file is too large.");
+    const { puts, counts } = await compare(readFile(await file.text()));
+    const total = STORES.reduce((n, s) => n + puts[s].length, 0);
+    const line = (s) => {
+      const c = counts[s], parts = [c.added && `${c.added} new`, c.updated && `${c.updated} newer than yours`, c.kept && `${c.kept} already here`].filter(Boolean);
+      return parts.length > 0 && h("li", {}, `${WORDS[s][1][0].toUpperCase()}${WORDS[s][1].slice(1)}: ${parts.join(", ")}`);
+    };
+    sheet("Import", (close) => total ? form(`Import ${total}`, async () => { await commit(puts); close(); toast("Imported."); },
+      h("p", {}, "The newest version of each record is used. Nothing of yours is removed."), h("ul", { class: "bullets" }, STORES.map(line)))
+      : h("p", {}, "Everything in this file is already here."));
+  }) });
+  input.click();
+}
+
+export function settingsView() {
+  let theme = "auto";
+  try { theme = localStorage.getItem("theme") ?? "auto"; } catch { /* Keep the default. */ }
+  const storage = h("p", { class: "hint" }, "Checking storage…");
+  Promise.all([navigator.storage?.persisted?.(), navigator.storage?.estimate?.()]).then(([safe, size]) => {
+    const used = size?.usage ? ` Using ${(size.usage / 1_000_000).toFixed(1)} MB.` : "";
+    storage.textContent = `${safe ? "iOS has been asked not to clear this data, and agreed." : "iOS has not promised to keep this data if the phone runs out of space. Export now and then."}${used}`.replaceAll("iOS", apple() ? "iOS" : "The browser");
+  }).catch(() => { storage.textContent = "This browser does not say how safely it keeps data. Export now and then."; });
+  const days = unsavedDays(new Date());
+  return { title: "Settings", back: "#/", content: [
+    h("section", {}, h("h2", {}, "Appearance"), chips("Theme", { auto: "Automatic", light: "Light", dark: "Dark" }, theme, (t) => { try { localStorage.setItem("theme", t); } catch { toast("This browser does not remember settings."); } window.applyTheme(); })),
+    h("section", {}, h("h2", {}, "Your data"), h("p", {}, "Everything you enter stays on this phone. There is no account and nothing is uploaded, so an exported file is your only copy elsewhere."),
+      h("p", { class: "hint" }, days === null ? "Nothing has changed since your last export." : days < 1 ? "Changed since your last export." : `Not exported for ${days} ${days === 1 ? "day" : "days"}.`),
+      h("div", { class: "pair" }, h("button", { class: "primary", onclick: exportData }, "Export"), h("button", { onclick: importFile }, "Import")),
+      h("p", { class: "hint" }, "Import also reads a story exported from the desktop app."), storage),
+    h("section", {}, h("h2", {}, "App"), h("p", {}, installed() ? "Installed. It works without a connection." : "Not installed. In Safari, tap Share, then Add to Home Screen."))] };
+}

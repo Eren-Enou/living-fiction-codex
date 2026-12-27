@@ -1,7 +1,41 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "codex", "runtimeExecutable": "python", "runtimeArgs": ["-m", "codex"], "port": 8420 },
-    { "name": "codex-dev", "runtimeExecutable": "python", "runtimeArgs": ["-m", "codex", "--db", "data/dev.db", "--port", "8421"], "port": 8421 }
+    {
+      "name": "codex",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "codex"
+      ],
+      "port": 8420
+    },
+    {
+      "name": "codex-dev",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "codex",
+        "--db",
+        "data/dev.db",
+        "--port",
+        "8421"
+      ],
+      "port": 8421
+    },
+    {
+      "name": "phone",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8430",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "phone"
+      ],
+      "port": 8430
+    }
   ]
 }
