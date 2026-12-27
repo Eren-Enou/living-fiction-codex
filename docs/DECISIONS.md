@@ -115,8 +115,19 @@ declarations. A parsing library would handle stranger books, at the cost of a de
 It checks the address, refuses redirects and proxies, and asks Ollama whether the model is remote before
 sending text. Decision 9 stands for everything else.
 
+## 20. The phone app is separate and has no server
+
+iOS installs and keeps a web app offline only from an HTTPS address, which the desktop server is not. Hosting that
+server would put reading data on someone's computer and need accounts. Static files need neither. The cost is a
+second small codebase and no automatic copy between devices: files carry data across.
+
+## 21. Phone records merge by their latest change
+
+No history of changes is kept, so if two devices edit one record, the older edit is lost, and deletions do not travel.
+That is enough for backups. Sync would need more.
+
 ## Open questions
 
 - **Ordering within a chapter.** Entry order is used. Sub-chapter positions are not modelled.
-- **Volumes and arcs.** Not modelled.
+- **Volumes and arcs.** Not modelled on the desktop. The phone app records volumes.
 - **Royal Road's terms.** Unread; see ARCHITECTURE.md.

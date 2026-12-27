@@ -1,7 +1,25 @@
 # Living Fiction Codex
 
-A local-first companion for readers who juggle several long web serials. It keeps an encyclopedia of
-each story and can show it **as you knew it at any chapter**.
+A personal reading companion for people following several stories at once: web serials, manga and books. It
+does not show the books themselves. It remembers where you are and what you thought. There are two parts:
+
+- **The phone app** (`phone/`), the main direction: your library, progress, journal and history, made for iPhone.
+  It works offline and keeps its data on the phone.
+- **The desktop codex** (`codex/`): an encyclopedia of each story, shown **as you knew it at any chapter**. It
+  will move to the phone in later phases. See the [plan](docs/MOBILE_PLAN.md).
+
+## The phone app
+
+- **Reading**: what you are in the middle of. One tap records the next chapter; undo takes it back.
+- **Library**: reading, planned, paused, completed, dropped. Serials are *behind* or *caught up*, not unfinished.
+- **Journal**: thoughts, theories, moments and reviews, each with the place in the story where you wrote it.
+- **History**: days, totals and milestones.
+- **Settings**: theme, export and import. Your library exists only on your phone, so export now and then.
+
+It has to be served over HTTPS to be installed. See [The phone app](docs/PHONE.md) for installing, trying it on
+a computer, and what is not yet tested.
+
+# The desktop codex
 
 If a merchant turns out to be royalty in chapter 80, the view at chapter 40 shows a merchant. Search,
 aliases, relationship graph and refresher all agree, because later knowledge never leaves the
@@ -89,11 +107,11 @@ uv run python -m unittest
 ```
 
 The central test rebuilds each demo story at every chapter and checks that the result is identical to a
-database in which later chapters were never recorded. Tests of the browser modules run if Node is installed.
+database in which later chapters were never recorded. Tests of the browser modules run if Node is installed, and tests of the phone app if Edge or Chrome is.
 
 ## Documents
 
-[Architecture](docs/ARCHITECTURE.md) · [Data model](docs/DATA_MODEL.md) ·
+[Phone app](docs/PHONE.md) · [Phone plan](docs/MOBILE_PLAN.md) · [Architecture](docs/ARCHITECTURE.md) · [Data model](docs/DATA_MODEL.md) ·
 [Extraction and review](docs/EXTRACTION.md) · [Importing](docs/IMPORTING.md) ·
 [Local models](docs/LOCAL_MODELS.md) · [Performance](docs/PERFORMANCE.md) · [Decisions](docs/DECISIONS.md) (including why not Rattle) · [Roadmap](docs/ROADMAP.md) ·
 [Agent guide](AGENTS.md)

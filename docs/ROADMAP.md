@@ -1,5 +1,12 @@
 # Roadmap
 
+The main direction is now the iPhone app. Its phases are in [MOBILE_PLAN.md](MOBILE_PLAN.md).
+
+- **Phase 1, foundation**: built. Not yet used on an iPhone.
+- **Next, phase 2**: story reference on the phone, with the spoiler tests.
+
+The rest of this page is about the desktop app, which is kept working but gets no new features for now.
+
 ## Milestone 1: vertical slice (done)
 
 1. Schema with isolation and temporal constraints
@@ -29,7 +36,7 @@
 7. Exporting and importing one world
 8. Optional extraction by a local model
 
-## Next
+## Set aside
 
 - Try the local model adapter with real models, and record quality and speed
 - Extract a chapter in parts when it is too long for one request

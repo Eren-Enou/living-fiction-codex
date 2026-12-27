@@ -18,7 +18,11 @@ Every fiction is an independent world, and every chapter advances the reader's k
 8. **The browser shows only the answer to its latest request.** Load views and search through `guarded()`
    in `guard.js`; a late answer may belong to another chapter or world.
 
+9. **Phone data stays on the phone** until the reader exports it. `phone/` makes no requests except for its own files.
+
 ## Layout
+
+- `phone/`: the iPhone app, the main direction. Read `docs/PHONE.md` first. The rest is the desktop app.
 
 - `codex/gate.py`: scoped reads. `codex/knowledge.py`: pure projection. `search.py` and `refresher.py`
   take a projection.
@@ -40,6 +44,7 @@ Every fiction is an independent world, and every chapter advances the reader's k
 uv run python -m unittest
 uv run python -m codex --db data/dev.db
 uv run python -m benchmarks
+uv run python tools/stamp_phone.py   # after any change in phone/
 ```
 
 ## Conventions
