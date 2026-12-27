@@ -40,6 +40,7 @@ export function toast(message, action, run) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(close, action ? 10000 : 4000);
 }
+toast.clear = () => document.getElementById("toast").replaceChildren();
 
 // fields: {name, label, type, value, options, required, hint, when(values), suggestions}
 export function openForm({ title, intro, fields, submit = "Save", onsubmit, extra }) {

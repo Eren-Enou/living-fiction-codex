@@ -70,6 +70,10 @@ def create_app(db_path):
     def missing(error):
         return jsonify(error=str(error)), 404
 
+    @app.errorhandler(OverflowError)
+    def impossible_id(_error):
+        return jsonify(error="That record does not exist."), 404
+
     @app.errorhandler(sqlite3.IntegrityError)
     def rejected(_error):
         return jsonify(error="The database rejected that change."), 400
@@ -128,12 +132,14 @@ def create_app(db_path):
     @app.get("/api/fictions/<int:fiction_id>/world")
     def world(fiction_id):
         known = load(db_path, fiction_id, number("chapter"))
-        return jsonify(**known, refresher=refresher(known, number("window")))
+        # fiction_id and chapter let the browser discard an answer to a question it no longer asks.
+        return jsonify(fiction_id=fiction_id, **known, refresher=refresher(known, number("window")))
 
     @app.get("/api/fictions/<int:fiction_id>/search")
     def find(fiction_id):
         known = load(db_path, fiction_id, number("chapter"))
-        return jsonify(search(known, request.args.get("q", "")))
+        return jsonify(fiction_id=fiction_id, chapter=known["chapter"],
+                       results=search(known, request.args.get("q", "")))
 
     # Authoring
 

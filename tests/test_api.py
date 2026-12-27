@@ -22,7 +22,7 @@ class Api(WorldCase):
         facts = lambda n: [f["value"] for f in
                            self.http.get(f"{self.base}/world?chapter={n}").json["entries"][0]["facts"]]
         self.assertEqual((facts(40), facts(80)), (["Merchant"], ["Prince"]))
-        search = lambda n: self.http.get(f"{self.base}/search?chapter={n}&q=prince").json
+        search = lambda n: self.http.get(f"{self.base}/search?chapter={n}&q=prince").json["results"]
         self.assertEqual((search(79), search(80)[0]["name"]), ([], "Corin"))
 
     def test_every_response_before_the_reveal_is_clean(self):
@@ -58,6 +58,32 @@ class Api(WorldCase):
                                  (self.http.get("/nope"), 404)):
             self.assertEqual(response.status_code, status)
             self.assertTrue(response.json["error"])
+
+    def test_malformed_ids_and_links_are_refused(self):
+        entry = self.entry("A", 1)
+        fact = {"kind": "fact", "subject_id": entry, "predicate": "x", "value": "y", "known_from": 2}
+        for extra in ({"links": "abc"}, {"links": [5]}, {"links": {"a": 1}}, {"links": [{}]},
+                      {"subject_id": 2**70}, {"subject_id": True}):
+            with self.subTest(extra):
+                self.assertIn(self.post("/assertions", **{**fact, **extra}).status_code, (400, 404))
+        self.assertEqual(self.post("/assertions", **fact, links=None).status_code, 201)
+        self.assertEqual(self.http.get(f"/api/fictions/{2**70}/world").status_code, 404)
+
+    def test_removed_fiction_cannot_be_changed(self):
+        entry = self.entry("A", 1)
+        old = self.fact(entry, "x", "y", 2)
+        new = self.fact(entry, "x", "z", 3, links=[{"target_id": old, "mode": "changed"}])
+        self.http.delete(self.base, json={})
+        for method, path in (("PATCH", f"/assertions/{old}"), ("DELETE", f"/assertions/{old}"),
+                             ("DELETE", f"/assertions/{new}/links/{old}"), ("PATCH", f"/entries/{entry}"),
+                             ("DELETE", f"/entries/{entry}"), ("PUT", "/chapters/3")):
+            with self.subTest(path):
+                self.assertEqual(self.http.open(self.base + path, method=method, json={}).status_code, 404)
+
+    def test_answers_say_which_view_they_belong_to(self):
+        for path in ("/world?chapter=7", "/search?chapter=7&q=a"):
+            answer = self.http.get(self.base + path).json
+            self.assertEqual((answer["fiction_id"], answer["chapter"]), (self.fiction, 7))
 
     def test_other_websites_are_kept_out(self):
         self.assertEqual(self.http.get("/api/fictions", headers={"Host": "evil.example"}).status_code, 403)

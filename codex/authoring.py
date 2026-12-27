@@ -83,7 +83,7 @@ def add_assertion(conn, fiction_id, data):
     assertion_id = conn.execute(
         f"INSERT INTO assertions ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
         (fiction_id, *row.values())).lastrowid
-    for link in data.get("links", ()):
+    for link in _links(data):
         link_assertions(conn, fiction_id, assertion_id, link)
     return assertion_id
 
@@ -97,11 +97,23 @@ def update_assertion(conn, fiction_id, assertion_id, data):
             "SELECT 1 FROM assertion_links WHERE source_id = ? AND mode <> 'conflicts'",
             (assertion_id,)).fetchone():
         raise Invalid("This record replaces another. Unlink them before marking it as a guess.")
+    if row["known_from"] < before["known_from"] and conn.execute(
+            """SELECT 1 FROM assertion_links l JOIN assertions t ON t.id = l.target_id
+               WHERE l.source_id = ? AND l.mode <> 'conflicts' AND t.deleted_at IS NULL
+                 AND t.known_from > ?""", (assertion_id, row["known_from"])).fetchone():
+        raise Invalid("This record replaces something learned after that chapter. Unlink them first.")
     conn.execute(f"UPDATE assertions SET {', '.join(f'{k} = ?' for k in row)} WHERE id = ?",
                  (*row.values(), assertion_id))
-    for link in data.get("links", ()):
+    for link in _links(data):
         link_assertions(conn, fiction_id, assertion_id, link)
     _require_name(conn, before["subject_id"])
+
+
+def _links(data):
+    links = data.get("links") or []
+    if not isinstance(links, list) or not all(isinstance(link, dict) for link in links):
+        raise Invalid("Links to other records must be a list.")
+    return links
 
 
 def _clean_assertion(conn, fiction_id, data):
@@ -177,6 +189,7 @@ def link_assertions(conn, fiction_id, source_id, link):
 
 
 def unlink_assertions(conn, fiction_id, source_id, target_id):
+    get_fiction(conn, fiction_id)
     if not conn.execute(
             "DELETE FROM assertion_links WHERE fiction_id = ? AND source_id = ? AND target_id = ?",
             (fiction_id, source_id, target_id)).rowcount:
@@ -201,6 +214,9 @@ def update_note(conn, fiction_id, note_id, data):
     note = _live(conn, "notes", fiction_id, note_id)
     body = text(data.get("body", note["body"]), "Note", required=True)
     chapter = ensure_chapter(conn, fiction_id, data.get("chapter", note["chapter"]))
+    if note["entity_id"] and chapter < _find(
+            conn, "entities", fiction_id, note["entity_id"])["introduced_in"]:
+        raise Invalid("That entry is not introduced yet in the chapter you chose.")
     conn.execute("UPDATE notes SET body = ?, chapter = ? WHERE id = ?", (body, chapter, note_id))
 
 
@@ -216,8 +232,9 @@ def set_deleted(conn, table, fiction_id, record_id, deleted):
 
 
 def _find(conn, table, fiction_id, record_id):
+    get_fiction(conn, fiction_id)  # Records of a removed fiction cannot be changed.
     row = None
-    if isinstance(record_id, int):
+    if isinstance(record_id, int) and not isinstance(record_id, bool):
         row = conn.execute(f"SELECT * FROM {table} WHERE fiction_id = ? AND id = ?",
                            (fiction_id, record_id)).fetchone()
     if row is None:

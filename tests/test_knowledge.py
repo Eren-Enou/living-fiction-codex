@@ -56,6 +56,32 @@ class Versioning(WorldCase):
             with self.assertRaises(Invalid):
                 link(source, target)
 
+    def test_moving_a_record_past_its_replacement(self):
+        a = self.entry("A", 1)
+        old = self.fact(a, "x", "old", 5)
+        new = self.fact(a, "x", "new", 9, links=[{"target_id": old, "mode": "changed"}])
+        with self.assertRaises(Invalid), self.conn:
+            authoring.update_assertion(self.conn, self.fiction, new, {"known_from": 4})
+        with self.conn:
+            authoring.update_assertion(self.conn, self.fiction, old, {"known_from": 20})
+        # Learned at 20, so it is current then, not already out of date.
+        self.assertEqual({f["value"] for f in find(self.at(20), "A")["facts"]}, {"new", "old"})
+
+    def test_postponing_an_entry_keeps_its_replacements(self):
+        a = self.entry("A", 1, summary="old")
+        old = find(self.at(), "A")["facts"][0]["id"]
+        self.fact(a, "description", "new", 5, links=[{"target_id": old, "mode": "changed"}])
+        with self.conn:
+            authoring.update_entry(self.conn, self.fiction, a, {"introduced_in": 20})
+        self.assertEqual([f["value"] for f in find(self.at(20), "A")["facts"]], ["new"])
+
+    def test_note_cannot_precede_its_entry(self):
+        a = self.entry("A", 10)
+        with self.conn:
+            note = authoring.add_note(self.conn, self.fiction, {"entity_id": a, "chapter": 12, "body": "n"})
+        with self.assertRaises(Invalid), self.conn:
+            authoring.update_note(self.conn, self.fiction, note, {"chapter": 3})
+
     def test_undoing_a_replacement_restores_the_original(self):
         a = self.entry("A", 1)
         old = self.fact(a, "x", "old", 2)

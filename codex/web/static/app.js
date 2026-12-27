@@ -1,6 +1,7 @@
 // Routing, the library, and the frame around a world.
 
 import { ago, api, h, toast } from "./dom.js";
+import { guarded } from "./guard.js";
 import { KINDS, fictionForm, progressForm } from "./forms.js";
 import { chaptersView, codexView, refresherView, relationshipsView, thoughtsView, timelineView } from "./views.js";
 
@@ -14,7 +15,6 @@ const TABS = {
 const hue = (id) => (60 + id * 137.5) % 360;
 
 let shell = null;
-let request = 0;
 
 // Routes: #/  and  #/world/<id>/<tab>/<entry>?ch=<chapter>
 function route() {
@@ -29,28 +29,39 @@ function route() {
 const link = (id, tab, entry, chapter) =>
   `#/world/${id}/${tab}${entry ? `/${entry}` : ""}${chapter === null || chapter === undefined ? "" : `?ch=${chapter}`}`;
 
-async function show() {
-  const at = route(), ticket = ++request;
-  try {
-    if (!at) {
-      shell = null;
-      const fictions = await api("GET", "/fictions");
-      if (ticket === request) library(fictions);
-      return;
-    }
-    const base = `/fictions/${at.id}`;
+// Leaving a world or chapter takes everything that belonged to it off the screen.
+function clear({ fiction }) {
+  document.querySelectorAll("dialog").forEach((dialog) => dialog.remove());
+  toast.clear();
+  if (shell && shell.id === fiction) shell.clear();
+  else { shell?.close(); shell = null; root.replaceChildren(); }
+}
+
+const page = guarded({
+  clear,
+  async load({ fiction: id, chapter }) {
+    if (id === null) return { fictions: await api("GET", "/fictions") };
     const [fiction, world] = await Promise.all([
-      api("GET", base), api("GET", `${base}/world${at.chapter === null ? "" : `?chapter=${at.chapter}`}`)]);
-    if (ticket !== request) return;
-    if (shell?.id !== at.id) shell = frame(at.id);
-    shell.update(fiction, world, at);
-  } catch (problem) {
-    if (ticket !== request) return;
+      api("GET", `/fictions/${id}`), api("GET", `/fictions/${id}/world${chapter === null ? "" : `?chapter=${chapter}`}`)]);
+    return { fiction, world, fiction_id: world.fiction_id, chapter: world.chapter };
+  },
+  show(answer, { fiction, at }) {
+    if (fiction === null) { library(answer.fictions); return; }
+    shell ??= frame(fiction);
+    shell.update(answer.fiction, answer.world, at);
+  },
+  fail(problem, { at }) {
+    shell?.close();
     shell = null;
     root.replaceChildren(h("main", { class: "blank" }, h("h1", {}, "This page could not be opened"),
       h("p", {}, problem.message), at && h("p", {}, h("a", { href: link(at.id, at.tab) }, "Open at your latest chapter")),
       h("a", { href: "#/" }, "Back to the library")));
-  }
+  },
+});
+
+function show() {
+  const at = route();
+  return page.open({ fiction: at?.id ?? null, chapter: at?.chapter ?? null, at });
 }
 
 function cover(fiction) {
@@ -78,15 +89,16 @@ function library(fictions) {
 }
 
 function frame(id) {
-  let fiction, world, at, scrub, searchTicket = 0;
+  let fiction, world, at, scrub, searchTimer, open = true;
   const past = () => world.chapter < fiction.current_chapter;
   const chapterParam = () => (past() ? world.chapter : null);
   const go = (chapter) => {
+    if (!open) return;
     const target = Math.min(Math.max(chapter, 0), fiction.current_chapter);
     history.replaceState(null, "", link(id, at.tab, at.entryId, target === fiction.current_chapter ? null : target));
     show();
   };
-  const latest = () => { history.replaceState(null, "", link(id, at.tab, at.entryId)); show(); };
+  const latest = () => { if (!open) return; history.replaceState(null, "", link(id, at.tab, at.entryId)); show(); };
 
   const title = h("a", { class: "world-title" });
   const source = h("span", {});
@@ -111,21 +123,24 @@ function frame(id) {
   });
 
   const closeSearch = () => { results.hidden = true; };
-  let searchTimer;
-  const runSearch = async () => {
-    const q = search.value.trim(), ticket = ++searchTicket;
-    if (!q) { closeSearch(); return; }
-    try {
-      const found = await api("GET", `/fictions/${id}/search?chapter=${world.chapter}&q=${encodeURIComponent(q)}`);
-      if (ticket !== searchTicket) return;
-      results.replaceChildren(found.length ? h("ul", {}, found.map((r) => {
-        const target = r.type === "entry" ? ["codex", r.id] : [r.type === "chapter" ? "chapters" : "thoughts"];
-        return h("li", {}, h("a", { href: link(id, ...target, ...(target.length < 2 ? [null] : []), chapterParam()), onclick: () => { search.value = ""; closeSearch(); } },
+  const finder = guarded({
+    clear: () => { results.replaceChildren(); closeSearch(); },
+    load: ({ chapter, q }) => api("GET", `/fictions/${id}/search?chapter=${chapter}&q=${encodeURIComponent(q)}`),
+    fail: (problem) => toast(problem.message),
+    show(answer, { q }) {
+      results.replaceChildren(answer.results.length ? h("ul", {}, answer.results.map((r) => {
+        const [tab, entry] = r.type === "entry" ? ["codex", r.id] : [r.type === "chapter" ? "chapters" : "thoughts", null];
+        return h("li", {}, h("a", { href: link(id, tab, entry, chapterParam()), onclick: () => { search.value = ""; closeSearch(); } },
           h("strong", {}, r.name), h("span", { class: "muted" }, ` ${KINDS[r.kind]?.[0] ?? r.kind}`),
           r.matches.slice(0, 2).map((m) => h("p", {}, m.text, " ", h("span", { class: "ch" }, `ch ${m.chapter}`)))));
-      })) : h("p", { class: "empty" }, `Nothing you know by chapter ${world.chapter} matches “${q}”.`));
+      })) : h("p", { class: "empty" }, `Nothing you know by chapter ${answer.chapter} matches “${q}”.`));
       results.hidden = false;
-    } catch (problem) { toast(problem.message); }
+    },
+  });
+  const runSearch = () => {
+    const q = search.value.trim();
+    if (q && world) finder.open({ fiction: id, chapter: world.chapter, q });
+    else finder.cancel();
   };
   search.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 120); });
   search.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSearch(); });
@@ -144,13 +159,20 @@ function frame(id) {
     const ctx = {
       fiction, world, entryId: at.entryId, render, reload: show,
       href: (tab, entry) => link(id, tab, entry, chapterParam()),
-      open: (entry) => { location.hash = link(id, "codex", entry, chapterParam()); },
+      open: (entry) => { if (open) location.hash = link(id, "codex", entry, chapterParam()); },
     };
     main.replaceChildren(TABS[at.tab][1](ctx));
   };
 
   return {
     id,
+    close() { open = false; clearTimeout(scrub); clearTimeout(searchTimer); finder.cancel(); },
+    clear() {
+      clearTimeout(searchTimer);
+      finder.cancel();
+      main.style.minHeight = `${main.offsetHeight}px`;  // Keeps the page from jumping while it reloads.
+      main.replaceChildren();
+    },
     update(newFiction, newWorld, newAt) {
       const moved = !at || at.tab !== newAt.tab || at.entryId !== newAt.entryId;
       fiction = newFiction; world = newWorld; at = newAt;
@@ -172,6 +194,7 @@ function frame(id) {
         h("a", { href: link(id, key, null, chapterParam()), "aria-current": key === at.tab && "page" }, name)));
       if (search.value) runSearch();
       render();
+      main.style.minHeight = "";
       if (moved) window.scrollTo(0, 0);
     },
   };

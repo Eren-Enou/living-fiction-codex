@@ -20,7 +20,7 @@ def load(path, fiction_id, chapter=None):
 
 
 def project(chapter, entities, assertions, links, chapters, notes):
-    _apply_links(assertions, links)
+    _apply_links(entities, assertions, links)
     root = _merge_identities(entities, assertions)
 
     entries = {}
@@ -71,9 +71,14 @@ def project(chapter, entities, assertions, links, chapters, notes):
     }
 
 
-def _apply_links(assertions, links):
+def _apply_links(entities, assertions, links):
     """Set each assertion's state from the links visible at this chapter."""
     by_id = {a["id"]: a for a in assertions}
+    introduced = {e["id"]: e["introduced_in"] for e in entities}
+
+    def visible_from(a):
+        return max(a["known_from"], introduced[a["subject_id"]], introduced.get(a["object_id"], 0))
+
     for a in assertions:
         a.update(state="current", superseded_by=[], supersedes=[], conflicts_with=[])
     for link in links:
@@ -81,7 +86,10 @@ def _apply_links(assertions, links):
         if link["mode"] == "conflicts":
             source["conflicts_with"].append(target["id"])
             target["conflicts_with"].append(source["id"])
-        elif can_supersede(source["basis"], target["basis"]):
+        # Editing dates can leave a target learned after its replacement. It then stands: nothing is
+        # already out of date when the reader first learns it.
+        elif (can_supersede(source["basis"], target["basis"])
+              and visible_from(target) <= visible_from(source)):
             source["supersedes"].append(target["id"])
             target["superseded_by"].append(source["id"])
             # "Never true" outranks "no longer true" when both apply.
