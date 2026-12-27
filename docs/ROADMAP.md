@@ -10,22 +10,25 @@
 6. Synthetic demonstration fiction
 7. API and browser UI: library, codex, graph, timeline, chapter selector
 
-## Milestone 2: living with it
+## Milestone 2: chapter to knowledge (done)
 
-- Export and import a world as JSON; database backup
-- Chapter insertion and renumbering
-- Merge tools for duplicate entries that were a mistake, not a reveal
+1. Chapter page: record a session, with developments, in one form
+2. Versioned proposal format, spoiler-safe requests, copy and paste with any assistant
+3. Review queue: edit, settle references, duplicates, accept, reject, reverse
+4. Library search, filters, sorting, resume
+5. Backups, restore, migration tests; second synthetic world
+
+## Milestone 3: keeping a world tidy (next)
+
+- Merge duplicate entries that were a mistake, not a reveal
+- Insert and renumber chapters
+- Export and import one world (see decision 13)
+- Ways to handle many chapters: bulk paste, or EPUB as a source
+
+## Later
+
+- An extractor for a local model, using the existing interface
 - Volumes or arcs
-
-## Milestone 3: ingestion with review
-
-- Paste chapter text; EPUB source
-- Proposals table and review queue
-- Rule-based extractor first, to prove the pipeline without a model
-- Interchangeable AI extractors
-
-## Milestone 4: other sources
-
 - Royal Road, only once its terms have been read and allow it, or with permission
 - Original worlds (an author's own bible)
 

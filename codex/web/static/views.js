@@ -1,7 +1,7 @@
 // The tabs of a world. Each takes ctx and returns elements. ctx.world holds only gated knowledge.
 
-import { ago, api, h, toast } from "./dom.js";
-import { KINDS, assertionForm, chapterForm, describe, entryForm, noteForm, remove } from "./forms.js";
+import { ago, api, attempt, h, toast } from "./dom.js";
+import { KINDS, assertionForm, describe, entryForm, noteForm, remove } from "./forms.js";
 import { graph } from "./graph.js";
 
 const entryOf = (ctx, id) => ctx.world.entries.find((e) => e.id === id || e.merged_ids.includes(id));
@@ -53,11 +53,13 @@ export function refresherView(ctx) {
   const list = (ids) => h("ul", { class: "gists" }, entries(ids).map((e) =>
     h("li", {}, h("a", { href: ctx.href("codex", e.id) }, e.name), h("p", {}, gist(e)))));
   const people = entries(r.characters);
+  const finished = world.chapters.find((c) => c.number === fiction.current_chapter)?.title;
 
   return h("div", { class: "refresher" },
     h("header", { class: "page-head" },
       h("h1", {}, world.chapter === fiction.current_chapter ? "Where you left off" : `The story as of chapter ${world.chapter}`),
-      h("p", { class: "muted" }, `You last updated your progress ${ago(fiction.last_read_at)}, at chapter ${fiction.current_chapter}.`)),
+      h("p", { class: "muted" }, `The last chapter you finished is ${fiction.current_chapter}${finished ? `, ${finished}` : ""}. You updated it ${ago(fiction.last_read_at)}.`),
+      world.processing.to_review > 0 && h("p", {}, h("a", { href: ctx.href("review") }, `${world.processing.to_review} proposals to review`))),
     h("div", { class: "columns" },
       h("div", {},
         section(r.since > 0 ? `Since chapter ${r.since}` : "So far",
@@ -177,6 +179,10 @@ function tools(ctx, entry, a) {
   };
   return h("details", { class: "menu" }, h("summary", { "aria-label": `Actions for ${describe(ctx.world, a)}` }, "⋯"), h("div", {},
     h("button", { onclick: () => assertionForm(ctx, owner, type, a) }, "Edit"),
+    a.basis === "narrative" && a.status === "unverified" && h("button", { onclick: () => attempt(async () => {
+      await api("PATCH", `/fictions/${ctx.fiction.id}/assertions/${a.id}`, { status: "verified" });
+      ctx.reload();
+    }) }, "Mark verified"),
     a.kind !== "name" && a.kind !== "identity" && a.state === "current" &&
       h("button", { onclick: () => assertionForm(ctx, owner, a.kind, null, a) }, "Replace from a later chapter"),
     linked.map((id) => h("button", { onclick: () => unlink(id) }, `Unlink from “${describe(ctx.world, records.get(id)).slice(0, 40)}”`)),
@@ -250,17 +256,4 @@ export function thoughtsView(ctx) {
       : empty("No theories yet. Add one from the entry it is about.")),
     section("Notes", h("p", {}, h("button", { onclick: () => noteForm(ctx) }, "Add note")),
       notes.length ? noteList(ctx, [...notes].reverse()) : empty("No notes yet.")));
-}
-
-// Chapters
-
-export function chaptersView(ctx) {
-  const chapters = ctx.world.chapters.filter((c) => c.title || c.body);
-  return h("div", { class: "reading" },
-    h("header", { class: "page-head row" }, h("h1", {}, "Chapters"), h("span", { class: "grow" }),
-      h("button", { onclick: () => chapterForm(ctx) }, "Add chapter")),
-    chapters.length ? chapters.map((c) => h("details", {}, h("summary", {}, ch(c.number), " ", c.title || "Untitled"),
-      c.body ? c.body.split(/\n+/).map((p) => h("p", {}, p)) : empty("No text stored."),
-      h("button", { class: "quiet", onclick: () => chapterForm(ctx, c) }, "Edit")))
-      : empty("Record chapter titles, or paste text you are allowed to keep."));
 }

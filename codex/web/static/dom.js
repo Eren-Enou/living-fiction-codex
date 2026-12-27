@@ -27,8 +27,19 @@ export async function api(method, path, body) {
     throw new Error("The Codex server is not responding. Check that it is still running.");
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.error ?? "Something went wrong on the server.");
+  if (!response.ok) {
+    throw Object.assign(new Error(data?.error ?? "Something went wrong on the server."), { details: data?.details ?? [] });
+  }
   return data;
+}
+
+// A failure as an element, listing every detail.
+export const explain = (problem) => h("div", {}, h("p", {}, problem.message),
+  problem.details?.length > 0 && h("ul", { class: "details" }, problem.details.map((d) => h("li", {}, d))));
+
+// Run an action and report a failure.
+export async function attempt(action) {
+  try { await action(); } catch (problem) { toast(h("div", {}, explain(problem)), "Dismiss", () => {}); }
 }
 
 let toastTimer;
@@ -51,7 +62,7 @@ toast.clear = () => {
 export function openForm({ title, intro, fields, submit = "Save", onsubmit, extra }) {
   const inputs = {};
   const rows = [];
-  const error = h("p", { class: "form-error", role: "alert" });
+  const error = h("div", { class: "form-error", role: "alert" });
 
   const values = () => Object.fromEntries(fields.map(({ name, type }) => {
     const raw = inputs[name].value;
@@ -91,14 +102,14 @@ export function openForm({ title, intro, fields, submit = "Save", onsubmit, extr
     h("form", {
       onsubmit: async (event) => {
         event.preventDefault();
-        error.textContent = "";
+        error.replaceChildren();
         button.disabled = true;
         const active = new Set(rows.filter((r) => !r.row.hidden).map((r) => r.field.name));
         try {
           await onsubmit(Object.fromEntries(Object.entries(values()).filter(([k]) => active.has(k))));
           close();
         } catch (problem) {
-          error.textContent = problem.message;
+          error.replaceChildren(explain(problem));
         } finally {
           button.disabled = false;
         }

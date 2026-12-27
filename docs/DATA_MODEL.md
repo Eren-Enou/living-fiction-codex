@@ -1,6 +1,7 @@
 # Data model
 
-The schema is in [`codex/schema.sql`](../codex/schema.sql). This explains why it looks that way.
+The schema is in [`codex/schema.sql`](../codex/schema.sql) and
+[`codex/schema_002_extraction.sql`](../codex/schema_002_extraction.sql). This explains why it looks that way.
 
 ## Core idea
 
@@ -14,11 +15,14 @@ chapter in which the reader first meets it. Everything else, **including its nam
 |---|---|
 | `fictions` | Library metadata, status, current progress |
 | `reading_sessions` | One row per progress update |
-| `chapters` | Number, title, optional text |
+| `chapters` | Number, title, optional text and link, `processed_at` |
 | `entities` | Kind and `introduced_in` |
 | `assertions` | Every piece of knowledge: names, facts, relationships, identity reveals |
 | `assertion_links` | "supersedes" and "conflicts with" between assertions |
 | `notes` | Personal notes, dated by chapter |
+| `batches` | One imported extraction response: chapter, extractor, fingerprint |
+| `proposals` | Suggestions in a batch: kind, data as JSON, state |
+| `proposal_results` | What accepting a proposal added, so it can be reversed |
 
 ### Isolation
 
@@ -82,6 +86,18 @@ assertion visible at N  ⇔  known_from ≤ N
                         ∧  (object is null ∨ object.introduced_in ≤ N)
                         ∧  nothing involved is deleted
 ```
+
+## Proposals
+
+A proposal belongs to a batch, and a batch to one chapter of one fiction; both are visible only from that
+chapter on. `data` is JSON because it may refer to things that do not exist yet: `{"id"}` is an entry,
+`{"key"}` another proposal in the batch, `{"name"}` something the reader must settle. Proposals become
+ordinary `entities` and `assertions` when accepted.
+
+A batch is unique per fiction, chapter and fingerprint (a hash of its normalized content), which is what
+stops repeated imports. States and transitions are in [EXTRACTION.md](EXTRACTION.md#lifecycle-of-a-proposal).
+
+`processed_at` is set by the reader and says nothing about progress, which is `fictions.current_chapter`.
 
 ## Mysteries and theories
 

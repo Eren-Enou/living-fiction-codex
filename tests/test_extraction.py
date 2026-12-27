@@ -1,6 +1,7 @@
 """The proposal format, extraction requests, and importing."""
 
 import json
+from pathlib import Path
 
 from codex import authoring, library, proposals
 from codex.db import Invalid
@@ -21,6 +22,11 @@ class Format(WorldCase):
         with self.assertRaises(Invalid) as caught:
             fmt.parse(response, "Test", chapter)
         return " ".join([str(caught.exception), *caught.exception.details])
+
+    def test_documented_example_is_valid(self):
+        text = (Path(__file__).parents[1] / "docs" / "EXTRACTION.md").read_text(encoding="utf-8")
+        records, ignored = fmt.parse(text.split("```json")[1], "Glass Orchard", 2)
+        self.assertEqual((len(records), ignored), (4, []))
 
     def test_schema_and_parser_agree(self):
         """Every demo response, and a maximal one, satisfies the published schema's own rules."""

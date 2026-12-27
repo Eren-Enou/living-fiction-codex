@@ -27,7 +27,7 @@ for later EPUB and AI work. Flask is the only runtime dependency. TypeScript on 
 runner-up: one language throughout, but its built-in SQLite module is younger.
 
 The UI is plain ES modules with no build step. Cost: no static types in the browser code. Revisit if
-the UI outgrows a handful of files.
+the UI outgrows roughly a dozen files.
 
 ## 3. Spoiler safety is enforced by SQLite, not by convention
 
@@ -57,6 +57,38 @@ Looking ahead means advancing progress, which is deliberate and recorded.
 
 Two facts with the same label do not replace each other automatically, because a character can have
 two occupations. The UI offers existing facts to replace.
+
+## 9. Extraction works by copy and paste
+
+The app writes a request and reads a reply; the reader carries both. This needs no key, account or
+provider, and makes it obvious when text leaves the computer. Cost: manual steps for each chapter.
+
+## 10. Responses cannot date, verify or attribute their records
+
+Those fields decide what is a spoiler and what is trusted, so the app sets them: the processed chapter,
+`unverified`, and the extractor's origin. Only the reader can change the first two.
+
+## 11. Proposals are separate tables, not assertions with a "pending" flag
+
+A flag would have to be remembered in every query. Separate tables cannot leak into the codex.
+
+## 12. Reversal keeps what the reader has touched
+
+Undoing a batch exactly would destroy later edits and orphan later records. Anything edited, verified or
+relied on stays, and the dialog always says so, whether or not it applies, since a specific warning could
+reveal later chapters.
+
+## 13. Export and import of one world is deferred
+
+Investigated, not built. A useful file must carry the full history, or the importer loses chapter views.
+So it contains spoilers and must say so in its name, its contents and the dialog. Import must assign
+new ids to entries, assertions, links, proposals and the references inside proposal JSON. Whole-database
+backups cover data safety meanwhile. A "share as of chapter N" export could be built from the projection.
+
+## 14. Browser tests use Node's test runner, optionally
+
+Two modules hold logic worth testing without a browser. `tests/test_browser.py` runs them if Node is
+present and skips otherwise. The app itself does not use Node.
 
 ## Open questions
 

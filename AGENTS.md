@@ -11,16 +11,23 @@ Every fiction is an independent world, and every chapter advances the reader's k
 3. **Error messages, counts and warnings can spoil.** Do not mention records beyond the viewed chapter.
 4. **Fictions never mix.** New tables that hold knowledge need `fiction_id`, composite foreign keys, a
    scoped view, and a place in the "every chapter of the demo" test.
-5. **Nothing overwrites verified knowledge silently.** AI output becomes a reviewed proposal first.
+5. **Nothing overwrites verified knowledge silently.** AI output becomes a reviewed proposal first, and is
+   never marked verified automatically. Treat every extraction response as untrusted input.
 6. **No automated Royal Road access.** See "Royal Road" in `docs/ARCHITECTURE.md`.
+7. **Chapter text and notes never leave the computer automatically.**
+8. **The browser shows only the answer to its latest request.** Load views and search through `guarded()`
+   in `guard.js`; a late answer may belong to another chapter or world.
 
 ## Layout
 
 - `codex/gate.py`: scoped reads. `codex/knowledge.py`: pure projection. `search.py` and `refresher.py`
   take a projection.
 - `codex/library.py`, `codex/authoring.py`: validated writes. The caller owns the transaction.
+- `codex/extraction/`: request, format and extractors; cannot write. `codex/review.py`: checks proposals
+  against the gated world. `codex/proposals.py`: queue, accept, reverse. See `docs/EXTRACTION.md`.
+- `codex/backup.py`: backups, restore, and the copy made before a migration.
 - `codex/web/api.py`: HTTP. `codex/web/static`: plain ES modules, no build step.
-- `codex/sources/demo.py`: synthetic story. Keep fixtures original; never commit real chapter text.
+- `codex/sources/demo.py`, `salvage.py`: two unrelated synthetic stories. Keep fixtures original; never commit real chapter text.
 
 ## Commands
 

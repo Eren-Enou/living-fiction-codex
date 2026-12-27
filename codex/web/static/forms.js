@@ -8,11 +8,12 @@ export const KINDS = {
   power: ["Ability or power", "Abilities and powers"], item: ["Item", "Items"],
   event: ["Event", "Events"], term: ["Term", "Terminology"], mystery: ["Mystery", "Mysteries"],
 };
-const STATUS = [["reading", "Reading"], ["paused", "Paused"], ["completed", "Completed"], ["dropped", "Dropped"], ["planned", "Planned"]];
-const BASIS = [["narrative", "The story states it"], ["interpretation", "Interpretation: inferred from the text"], ["theory", "Theory: a guess"]];
+export const STATUS = [["reading", "Reading"], ["paused", "Paused"], ["completed", "Completed"], ["dropped", "Dropped"], ["planned", "Planned"]];
+export const BASIS = [["narrative", "The story states it"], ["interpretation", "Interpretation: inferred from the text"], ["theory", "Theory: a guess"]];
+export const LINK_OPTIONS = [["changed", "Replaces it: it was true until now"], ["corrected", "Replaces it: it was never true"], ["conflicts", "Conflicts with it: both stand"]];
 const VERIFIED = [["verified", "Verified against the text"], ["unverified", "Not verified"]];
-const FACT_LABELS = ["description", "occupation", "status", "goal", "origin", "ability", "cost", "secret", "resolution"];
-const TIE_LABELS = ["ally of", "enemy of", "member of", "leader of", "sibling of", "parent of", "mentor of", "located in", "carries", "took part in"];
+export const FACT_LABELS = ["description", "occupation", "status", "goal", "origin", "ability", "cost", "secret", "resolution"];
+export const TIE_LABELS = ["ally of", "enemy of", "member of", "leader of", "sibling of", "parent of", "mentor of", "located in", "carries", "took part in"];
 
 export function fictionForm(fiction, done, removed) {
   openForm({
@@ -128,8 +129,7 @@ export function assertionForm(ctx, entry, type, existing, replacing) {
       { name: "status", label: "Verification", type: "select", options: VERIFIED, value: existing?.status ?? "verified", when: (v) => !guessed(v) },
       { name: "source_note", label: "Quote or source (optional)", value: existing?.source_note },
       replaceable.length && { name: "target", label: "Affects an existing record", type: "select", options: [["", "None"], ...replaceable.map((a) => [a.id, describe(world, a)])], value: replacing?.id ?? "" },
-      replaceable.length && { name: "mode", label: "How", type: "select", value: "changed", when: (v) => v.target,
-        options: [["changed", "Replaces it: it was true until now"], ["corrected", "Replaces it: it was never true"], ["conflicts", "Conflicts with it: both stand"]] },
+      replaceable.length && { name: "mode", label: "How", type: "select", value: "changed", when: (v) => v.target, options: LINK_OPTIONS },
     ].filter(Boolean),
     onsubmit: async ({ target, mode, object_id, ...data }) => {
       if (object_id) {
@@ -157,21 +157,6 @@ export function noteForm(ctx, entry, note) {
       if (note) await api("PATCH", `${base}/${note.id}`, data);
       else await api("POST", base, { ...data, entity_id: entry?.id ?? null });
       saved(ctx, data.chapter);
-    },
-  });
-}
-
-export function chapterForm(ctx, chapter) {
-  openForm({
-    title: chapter ? `Chapter ${chapter.number}` : "Add a chapter",
-    fields: [
-      ...(chapter ? [] : [{ name: "number", label: "Number", type: "number", min: 0, required: true, value: ctx.world.chapter }]),
-      { name: "title", label: "Title", value: chapter?.title },
-      { name: "body", label: "Text (optional)", type: "textarea", rows: 10, value: chapter?.body, hint: "Stored only on this computer." },
-    ],
-    onsubmit: async ({ number = chapter?.number, ...data }) => {
-      await api("PUT", `/fictions/${ctx.fiction.id}/chapters/${number}`, data);
-      saved(ctx, number);
     },
   });
 }

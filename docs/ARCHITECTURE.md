@@ -14,9 +14,11 @@ HTTP API   (codex/web/api.py)      translation between HTTP and the modules belo
         ├── reads ──► gate.py ──► knowledge.py ──► search.py / refresher.py
         │             scoped SQL   pure projection   pure functions over a projection
         │
+        ├── extraction/ ─► proposals.py ◄─ review.py    untrusted suggestions, checked and queued
+        │                      │ accept
         └── writes ─► library.py, authoring.py     validation and persistence
                               │
-                       db.py + schema.sql           connections, migrations, constraints
+                       db.py + schema*.sql          connections, migrations, constraints
                               ▲
                        sources/                     adapters that feed knowledge in (demo today)
 ```
@@ -27,6 +29,8 @@ HTTP API   (codex/web/api.py)      translation between HTTP and the modules belo
 | Transport | `web/api.py` | everything below |
 | Knowledge processing | `knowledge.py`, `search.py`, `refresher.py` | plain data; no SQL, no HTTP |
 | Persistence | `db.py`, `gate.py`, `library.py`, `authoring.py` | SQLite |
+| Extraction and review | `extraction/`, `review.py`, `proposals.py` | the gate, `knowledge.py`, `authoring.py` |
+| Backups | `backup.py` | SQLite |
 | Sources | `sources/*` | `library.py`, `authoring.py` |
 
 ## The spoiler gate
@@ -57,21 +61,29 @@ sends it.
 The server binds to `127.0.0.1`, rejects unexpected `Host` headers (DNS rebinding), and accepts only
 JSON bodies for writes (so another website cannot submit a form to it).
 
-## Future ingestion pipeline (designed, not built)
+## Extraction pipeline
 
-Chapter text → entities → aliases → facts → relationships → events → reconciliation → **human
-review** → persistence.
+Chapter text or notes → request → extractor or outside assistant → parse → review → accept.
+[EXTRACTION.md](EXTRACTION.md) describes the format and lifecycle. The structural points:
 
-- **Sources** yield `(chapter number, title, text)`. Manual paste and EPUB come first.
-- **Extractors** take one chapter plus the gated projection *at that chapter* and return candidate
-  records. A provider (local model, hosted API, or rules) is one implementation of that function.
-  Feeding it the gated projection stops later knowledge contaminating earlier extraction.
-- **Proposals** are stored in their own table, never in `assertions`. A proposal names what it would
-  add and which existing assertion it would supersede or conflict with.
-- **Review** accepts, edits or rejects. Acceptance only *adds* assertions with `origin = 'ai'`. It
-  never edits a row, so undoing it is a deletion, and the previous assertion becomes current again.
+- **Requests come from the gate** at the chapter being processed, so later knowledge cannot influence them.
+- **Extractors cannot write.** They return a document. `format.py` checks its shape; `review.py` checks it
+  against the world at that chapter.
+- **Proposals have their own tables**, with their own gated views. The projection does not read them.
+- **Acceptance only adds**, through the same functions as manual entry, in one transaction. What was added
+  is recorded, which is what makes reversal possible.
 
-No interface code exists for this yet; it should be shaped by the first real source.
+## Late answers in the browser
+
+Moving the slider or switching worlds can leave an older request in flight. `guard.js` gives each view one
+current request: starting a new one clears the old content, and any answer or error for an older request is
+dropped. World, search and queue answers also carry their fiction and chapter.
+
+## Migrations and backups
+
+`PRAGMA user_version` numbers the schema. Before upgrading an existing file, `db.migrate` writes a
+checked backup with SQLite's online backup API; if that fails, the upgrade does not start. Each migration
+runs in one transaction. A file from a newer version of the app is refused.
 
 ## Royal Road
 
