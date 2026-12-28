@@ -123,6 +123,18 @@ mark it so. This is separate from reading progress.
 - An assistant may know a published story and add things from later chapters. The app cannot detect
   this. The request tells it not to; the quote field and your review are the check.
 
+## On the phone
+
+`phone/extraction.js` and `phone/review.js` use the same format, version 1, and must judge as the desktop does;
+`tests/test_phone_companion.py` compares them. What differs:
+
+- The material is the reader's own summary, not chapter text, and the request says so.
+- `chapter` is the reader's position in whatever the title counts. It may be a decimal, such as 10.5.
+- Phone records have long ids. A request gives them numbers, kept with the request, so an answer still fits after
+  copying again.
+- What is accepted stays *Unverified* until the reader says it was checked, one record at a time.
+- A request belongs to a point, not to a stored chapter. There is no queue and no extractor on the phone.
+
 ## Adding an extractor
 
 Write a class with `name`, `origin` and `extract(request) -> dict`, returning the document above. See

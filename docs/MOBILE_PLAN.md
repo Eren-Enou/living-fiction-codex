@@ -66,7 +66,9 @@ no build step. It shares conventions with the desktop app but no code, since it 
 | Session | From, to, when. Repeated taps in one sitting are one session |
 | Journal entry | Thought, theory, moment or review, with the position at which it was written |
 | World | A desktop world file, kept whole |
-| Knowledge | An entry or record written on the phone, which may point at a desktop record |
+| Knowledge | An entry, record or merge written on the phone, which may point at a desktop record |
+| Discussion | A question with its answer, or a reflection, with topic and position |
+| Batch | A request for suggestions, its summary, and what was decided on each |
 
 A **position** has an optional volume, chapter and page, and allows 10.5. A title counts one of them. Its
 length is *the latest released* while it is ongoing, and *the total* once finished, so "caught up" is a normal
@@ -77,9 +79,12 @@ state and a serial never looks like an incomplete book.
 1. **Foundation** (done): installable shell, navigation, library, progress, journal, history,
    export and import.
 2. **Story reference** (done, awaiting the [iPhone checklist](IPHONE_CHECKLIST.md)): the desktop's projection on the
-   phone, desktop stories, looking back, search, and quick entry. Next here: changing the date of a phone record,
-   sending phone records to the desktop, and merging duplicates.
-3. **AI companion**: conversations for one title, given only what is known at the recorded position. Which
-   provider, what it costs and what text leaves the phone each need a decision first.
+   phone, desktop stories, looking back, search, and quick entry. Dates of phone
+   records can be corrected, duplicates merged, and a story sent to the desktop as a new one.
+3. **AI companion**
+   - *3A* (done, awaiting the checklist): text for any assistant by copy and paste, limited to the recorded position; saved
+     discussions; suggestions for the codex that the reader decides on.
+   - *Later, perhaps*: an assistant inside the app. Which provider, what it costs and what text leaves the phone each
+     need a decision first.
 4. **Recommendations** from ratings, reviews and history, explained by what they are based on.
 5. **Perhaps**: sync between devices, catalogue lookup, native packaging.

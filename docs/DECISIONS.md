@@ -142,6 +142,26 @@ later text on every codex screen.
 Editing the imported file in place would be simpler, until it is imported again. Kept apart, neither can overwrite the
 other. The cost is a check that numbers in a new file still mean the same entries.
 
+## 25. The phone hands text over instead of calling a model
+
+A built-in assistant needs a key, a bill and sending reading notes from the app. The clipboard needs none, works with any
+assistant, and the reader sees what leaves. The cost is two app switches, so everything on the way is saved.
+
+## 26. A warning, not a promise
+
+No instruction can make a model forget a story. The app guarantees its own text and says plainly that it cannot
+guarantee the answer.
+
+## 27. Discussions are not knowledge
+
+They live in their own store, and no view of the codex includes them. The only way from an answer to the codex is a suggestion
+the reader accepts, and that starts out unverified.
+
+## 28. Merging on the phone is a record, not a rewrite
+
+The desktop rewrites references and relies on a backup. On the phone a record says that two entries are one, and the
+view applies it. Nothing is lost, and removing it separates them.
+
 ## Open questions
 
 - **Ordering within a chapter.** Entry order is used. Sub-chapter positions are not modelled.

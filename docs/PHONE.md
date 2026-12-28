@@ -11,8 +11,13 @@ phone. No code in it sends data anywhere, and its content security policy limits
 | `backup.js` | The file format, its validation, desktop worlds, merging. Pure |
 | `knowledge.js` | The spoiler gate, the view of a story at one point, search, "recently", and composing new records. Pure |
 | `worldfile.js` | Checks desktop story files and phone records, by the rules of the desktop's database. Pure |
-| `codex.js` | **The only module that reads stored story records.** Hands out views |
+| `extraction.js` | The request for suggestions, and reading an answer. Follows `codex/extraction/`. Pure |
+| `review.js` | Checks suggestions, accepts and takes back, finds duplicates. Follows `codex/review.py`. Pure |
+| `talk.js` | The text for a discussion. Pure |
+| `transfer.js` | A story file for the desktop, with what was recorded here. Pure |
+| `codex.js` | **The only module that reads stored story records, discussions and suggestions.** Hands out views |
 | `codexviews.js`, `codexsheets.js` | The codex screens and the panels for writing |
+| `talkviews.js`, `talksheets.js` | Discussing, copying and pasting, deciding on suggestions |
 | `db.js` | Atomic writes to IndexedDB |
 | `store.js` | Records in memory, changed only after storage confirms |
 | `ui.js`, `sheets.js`, `views.js`, `settings.js` | Elements, panels, screens |
@@ -32,6 +37,8 @@ calls `codex(titleId, point)`, which refuses to go past the title's own progress
 it at every chapter.
 
 - The codex opens at current progress. Looking back ends when the reader leaves it.
+- Discussions and requests for suggestions carry the point they were made at. `codex()` leaves out later ones, uncounted.
+- What is typed into a panel is kept as a draft of the point it was typed at, and is not offered at an earlier one.
 - Damaged records are reported without a reason, and an import never says how much a file holds.
 - Notes from a desktop file that belong to later chapters stay out of the journal until the reader gets there. What was
   written on the phone is never hidden from its writer in the journal.
@@ -43,8 +50,49 @@ it at every chapter.
 point the reader has reached; new names ask only what they are. Replacing a record keeps the old one: it *changed*, or
 *was never true*, or the two *conflict*. A guess cannot replace what the story says.
 
-Phone records live in their own store and may point at desktop records. They never alter the desktop's file. They do
-not travel back to the desktop yet.
+Phone records live in their own store and may point at desktop records. They never alter the desktop's file.
+
+### Putting mistakes right
+
+- **Text and point**: tap a record. Moving the first meeting of an entry moves what was learned at that moment too.
+  Moving is refused where it would put a record before the entries it is about, or before what it replaces.
+- **Duplicates**: *Look for duplicates* in the codex, or *Merge* on an entry. A merge is a record of its own, and changes
+  no other, so *Separate* undoes it exactly at any time. It counts from the start, because it is a correction. Two
+  people the story reveals to be one are not a duplicate: use *Is the same person*, which starts at the reveal. The app
+  refuses to merge entries whose identity is a reveal or a theory.
+- Deleting offers *Undo*. Deleting a title asks first.
+
+### To the desktop
+
+*Send to the desktop app*, in the codex, makes a `codex-world` file with the desktop's records, the phone's, and the
+journal entries that have a chapter. On the desktop it opens as a **new** story beside the old one. Differences:
+
+- The desktop counts whole chapters. What was learned in 10.5 is dated 11: later, never earlier.
+- Discussions, undecided suggestions, ratings and sittings do not fit there and stay here.
+- Stories that count pages or volumes cannot be sent.
+- Importing that file into the phone that made it adds nothing twice.
+
+## Talking with an assistant
+
+*Discuss* on a title. The app talks to nobody: it writes a text, the reader copies it into any assistant, and pastes the
+answer back.
+
+1. Choose a topic, and type a question or leave the suggested one.
+2. The panel lists what goes along: people and facts, developments, mysteries, theories. Each can be left out. **Journal
+   entries and earlier discussions are listed but never included until chosen.** The whole text can be read and changed.
+3. *Copy*. The question is saved as waiting, and the app returns to it if iOS closes it meanwhile (for three hours).
+4. *Paste the answer*. Thoughts can be added, and a follow-up takes the discussion along.
+
+**What this cannot do.** An assistant may know the story already. The text tells it not to go past the reader's position, but
+nothing can enforce that, and the panel says so. The app only guarantees that *its text* holds nothing later. Answers
+are shown as plain text and never become part of the codex.
+
+### Suggestions for the codex
+
+*Find things to record*: a few sentences from memory become a request in the desktop's proposal format. The pasted answer is
+untrusted: all of it is checked before any of it is kept. Each suggestion is then added, edited or rejected on its own, and
+shows what it would duplicate. What is added is marked *Unverified* until the reader taps *I checked this*. Unchanged, it
+can be taken back. See [differences from the desktop](EXTRACTION.md#on-the-phone).
 
 ## Rules
 
@@ -59,8 +107,8 @@ not travel back to the desktop yet.
 
 ## The exported file
 
-`{ "format": "codex-phone", "version": 2, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge" }`.
-Version 1, without `knowledge`, is still read.
+`{ "format": "codex-phone", "version": 3, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge",
+"discussions", "batches" }`. Version 1, without `knowledge`, and version 2, without the last two, are still read.
 Records are matched by `id`, and the later `updatedAt` wins. **It is not encrypted.** A deletion is not
 recorded, so importing an older file brings a deleted title back.
 
@@ -108,9 +156,12 @@ Open <http://localhost:8430>. Data there is separate from the phone's.
 `tests/test_phone_codex.py` compares the phone with the desktop at every chapter of both demo stories and 25 random
 worlds, checks that no view depends on later records, and that the phone refuses every damaged file the desktop refuses.
 `tests/test_phone_screens.py` walks the codex in a browser with text that names the chapter it belongs to, looking for
-any that is too late, then offline, and upgrades a phone that holds data from the first version.
+any that is too late, then offline, and upgrades phones that hold data from versions 1 and 2. It does the same for every
+discussion topic at every point with everything included, and walks from a summary to accepted suggestions.
+`tests/test_phone_companion.py` gives the phone and the desktop the same random answers and requires the same judgement,
+and opens a file made by the phone with the desktop's own importer.
 
-`tests/phone_model.test.mjs` covers the pure modules. `tests/test_phone.py` uses the app in headless Edge or
+`tests/phone_model.test.mjs` and `phone_companion.test.mjs` cover the pure modules. `tests/test_phone.py` uses the app in headless Edge or
 Chrome, killing the browser between steps: daily use, layout at 320, 375 and 430 pixels in both themes, a
 server that refuses to answer, export and import, and an update.
 

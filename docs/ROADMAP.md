@@ -4,6 +4,7 @@ The main direction is now the iPhone app. Its phases are in [MOBILE_PLAN.md](MOB
 
 - **Phase 1, foundation**: built and published. Not yet used on an iPhone.
 - **Phase 2, story reference**: built and published: desktop stories, looking back, search, quick entry.
+- **Phase 3A, reading companion**: built and published: discussions and suggestions through any assistant, by copy and paste.
 - **Next**: work through the [iPhone checklist](IPHONE_CHECKLIST.md), then use it daily before adding more.
 
 The rest of this page is about the desktop app, which is kept working but gets no new features for now.

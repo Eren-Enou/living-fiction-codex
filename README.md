@@ -6,7 +6,7 @@ does not show the books themselves. It remembers where you are and what you thou
 - **The phone app** (`phone/`), the main direction: your library, progress, journal and history, made for iPhone.
   It works offline and keeps its data on the phone.
 - **The desktop codex** (`codex/`): an encyclopedia of each story, shown **as you knew it at any chapter**. Its
-  stories open on the phone. Bulk import, extraction and review stay here. See the [plan](docs/MOBILE_PLAN.md).
+  stories open on the phone. Importing chapters in bulk and extracting from their text stay here. See the [plan](docs/MOBILE_PLAN.md).
 
 ## The phone app
 
@@ -14,6 +14,9 @@ does not show the books themselves. It remembers where you are and what you thou
 - **Library**: reading, planned, paused, completed, dropped. Serials are *behind* or *caught up*, not unfinished.
 - **Codex**: who, what and where in each story, *as you knew it at any chapter*. Import a story from the desktop, or
   write things down on the phone in a few seconds. It never shows anything past your own progress.
+- **Discuss**: get a text to paste into ChatGPT, Claude or any other assistant, with your question and only what you know
+  so far. Paste the answer back to keep it, or turn a short summary into suggestions for the codex that you accept one
+  by one. The app contacts no assistant itself. An assistant may still know the story and spoil it.
 - **Journal**: thoughts, theories, moments and reviews, each with the place in the story where you wrote it.
 - **History**: days, totals and milestones.
 - **Settings**: theme, export and import. Your library exists only on your phone, so export now and then.

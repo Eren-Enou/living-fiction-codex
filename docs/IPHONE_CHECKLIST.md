@@ -1,6 +1,6 @@
 # iPhone acceptance checklist
 
-Automated tests run in Edge or Chrome. These things need a real iPhone, and take about ten minutes. Use
+Automated tests run in Edge or Chrome. These things need a real iPhone, and take about twenty minutes. Use
 iOS 17 or later. Address: <https://eren-enou.github.io/living-fiction-codex/>
 
 **If you already use the app, export first** (Settings, Export).
@@ -13,7 +13,7 @@ iOS 17 or later. Address: <https://eren-enou.github.io/living-fiction-codex/>
 
 ## Update, if it was installed before
 
-- [ ] Opening it with a connection offers *Update*. After tapping it, titles, progress and journal are all there.
+- [ ] Opening it with a connection offers *Update*. After tapping it, titles, progress, journal and codex are all there.
 
 ## Offline and storage
 
@@ -29,6 +29,18 @@ iOS 17 or later. Address: <https://eren-enou.github.io/living-fiction-codex/>
 - [ ] *Record*: add a fact with the keyboard open. The panel stays above the keyboard, names are suggested, and
       *Save* can be reached.
 - [ ] Import the same file again. It says there is nothing new.
+
+## Discussing
+
+- [ ] *Discuss*, a topic, *Copy*. iOS copies without an error. Paste into ChatGPT, Claude or another assistant.
+- [ ] Swipe the codex app away while in the assistant. Open it again: it shows the question that waits.
+- [ ] *Paste*. iOS asks once to allow it. If it is refused, holding the box and choosing *Paste* works.
+- [ ] Open *Read or change the text* and type in it. The keyboard does not cover the line, and *Copy* can be reached.
+- [ ] Step back a chapter. The discussion is gone. At *Now* it is back.
+- [ ] *Find things to record*: summarise a chapter, copy, paste the assistant's answer back. Add one, edit one, reject one.
+- [ ] Judge the answers: does your assistant keep to your position, and is its JSON accepted? Note which assistant.
+- [ ] Do it in airplane mode up to *Copy*.
+- [ ] *Send to the desktop app*, open the file on the desktop, and compare one entry.
 
 ## Files and touch
 
