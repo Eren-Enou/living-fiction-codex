@@ -11,7 +11,8 @@ async function until(find, what) {
 }
 const named = (el) => (el.getAttribute("aria-label") ?? el.textContent).trim();
 const pick = (selector, name) => {
-  const seen = [...doc().querySelectorAll(selector)].filter((e) => e.getClientRects().length);
+  // An open panel covers the page, so only what is in it can be tapped.
+  const seen = [...(doc().querySelector("dialog[open]") ?? doc()).querySelectorAll(selector)].filter((e) => e.getClientRects().length);
   return seen.find((e) => named(e) === name) ?? seen.find((e) => named(e).startsWith(name));
 };
 const tap = async (name) => (await until(() => pick("button, a, .button", name), `a button "${name}"`)).click();
@@ -25,6 +26,19 @@ async function load() {
   frame.src = "/app/"; await until(() => doc().querySelector(".tabs"), "the app opening");
 }
 const position = (n) => until(() => doc().querySelector(".position b")?.textContent === String(n), `position ${n}`);
+
+async function choose(content) {
+  win().HTMLInputElement.prototype.click = function () {
+    const files = new (win().DataTransfer)(); files.items.add(new (win().File)([content], "x.json")); this.files = files.files; this.dispatchEvent(new (win().Event)("change"));
+  };
+  go("#/settings");
+  await tap("Import");
+}
+// Every text in the test world names the chapter it is learned in.
+function noFuture(limit, where) {
+  const text = doc().documentElement.outerHTML + [...doc().querySelectorAll("input:not([type=search]), textarea")].map((e) => e.value).join();
+  for (const [, chapter] of text.matchAll(/zq(\d+)z/g)) if (Number(chapter) > limit) throw new Error(`${where} shows chapter ${chapter} at ${limit}`);
+}
 
 function layout(where) {
   const root = doc().documentElement, wide = root.clientWidth;
@@ -116,18 +130,99 @@ const runs = {
     check(before.titles.length === 2 && before.journal.length === 1 && before.sessions.length === 1, "the file holds everything");
     go("#/library"); await tap("The Glass Orchard"); await tap("Edit"); await tap("Delete this title"); await tap("Delete");
     await until(() => win().location.hash === "#/library" && !doc().querySelector(".rows").textContent.includes("Glass"), "the title going away");
-    const choose = (content) => {
-      win().HTMLInputElement.prototype.click = function () {
-        const files = new (win().DataTransfer)(); files.items.add(new (win().File)([content], "x.json")); this.files = files.files; this.dispatchEvent(new (win().Event)("change"));
-      };
-      go("#/settings");
-      return tap("Import");
-    };
     await choose(text.slice(0, -20)); await sees("cut short");
     await choose(text); await sees("Titles: 1 new, 1 already here"); await tap("Import 3"); await closed();
     go("#/library"); await sees("The Glass Orchard");
     await choose(text); await sees("Everything in this file is already here"); await tap("Close"); await closed();
     log.push("a deleted title comes back whole from the file, once");
+  },
+  async codex() {
+    const world = await (await fetch("/test/world.json")).text();
+    await load();
+    await choose(world); await sees("read to chapter 7"); noFuture(7, "The import panel");
+    await tap("Import"); await closed(); await position(7); noFuture(7, "The title page");
+    go("#/journal"); await until(() => doc().querySelector(".entries"), "the journal"); noFuture(7, "The journal");
+    go("#/library"); await tap("The Lantern Road"); await tap("Codex");
+    await until(() => doc().querySelector(".point")?.textContent.startsWith("Now, Ch. 7"), "the codex at the reader's place");
+    const home = win().location.hash;
+    let pages = 0;
+    for (let n = 7; n >= 0; n--) {
+      const there = () => doc().querySelector(".point").textContent.includes(n ? `Ch. ${n}` : "Before the start");
+      await until(there, `chapter ${n}`);
+      noFuture(n, "The overview");
+      if (doc().querySelector(".chips")) {
+        for (const chip of [...doc().querySelectorAll(".chips button")].map((b) => b.textContent)) { pick(".chips button", chip).click(); noFuture(n, chip); pages++; }
+        const search = doc().querySelector("input[type=search]");
+        for (const q of ["zq", "corin", "is really", "prince", "zq8z", "zq12z"]) { search.value = q; search.dispatchEvent(new (win().Event)("input")); noFuture(n, `Searching ${q}`); }
+        if (!doc().querySelector(".none")) throw new Error("A search for a later chapter finds something");
+        search.value = ""; search.dispatchEvent(new (win().Event)("input"));
+        pick(".chips button", "All").click();
+        for (const href of [...doc().querySelectorAll(".rows a")].map((a) => a.getAttribute("href"))) {
+          go(href); await until(() => doc().querySelector("main h1") && there(), href); noFuture(n, href); pages++;
+          for (const record of [...doc().querySelectorAll(".record")].slice(0, 3)) { record.click(); await until(() => doc().querySelector("dialog"), "details"); noFuture(n, `Details on ${href}`); await tap("Close"); await closed(); }
+        }
+        go(home); await until(() => doc().querySelector("input[type=search]") && there(), "the overview");
+      }
+      await tap("Record something"); await until(() => doc().querySelector("dialog datalist"), "the panel"); noFuture(n, "The panel for writing"); await tap("Close"); await closed();
+      if (n) await tap("One chapter back");
+    }
+    check(pages > 60, `${pages} pages show nothing from a later chapter`);
+    await tap("Now"); await until(() => doc().querySelector(".point").textContent.startsWith("Now"), "now");
+
+    await tap("Record something");
+    await fill("Who or what?", "Sable Quay"); await fill("What did you learn?", "Where the lamps are made"); await tap("Save"); await sees("is new");
+    await tap("Place"); await tap("Save"); await closed(); await sees("Sable Quay");
+    await tap("Undo"); await until(() => !doc().querySelector("main").innerText.includes("Sable Quay"), "it being taken back");
+    await tap("Record something"); await fill("Who or what?", "Sable Quay"); await fill("What did you learn?", "Where the lamps are made"); await tap("Place"); await tap("Save"); await closed(); await sees("Sable Quay");
+    await tap("Record something"); await fill("Who or what?", "Sable Quay"); await tap("Connection"); await fill("Connected to", "Corin Vale zq1z"); await fill("How", "birthplace of"); await tap("Save"); await closed();
+    await tap("All"); await tap("Sable Quay"); await sees("birthplace of"); await tap("Sable Quay birthplace of"); await tap("This changed"); await sees("What changed?"); await tap("Was never true"); await fill("How", "far from"); await tap("Save"); await closed();
+    await sees("far from"); await until(() => doc().querySelector("details .old"), "the old record being kept"); await tap("One chapter back"); await sees("Nothing is known about this at Ch. 6");
+    log.push("things can be written down, connected and corrected on the phone");
+
+    for (const [width, height] of [[320, 568], [430, 932]]) for (const theme of ["light", "dark"]) {
+      localStorage.setItem("theme", theme); Object.assign(frame, { width, height }); await load(); go(home); await until(() => doc().querySelector(".point"), "the codex"); layout(`${width} ${theme} codex`);
+      pick(".chips button", "All").click(); const first = doc().querySelector(".rows a").getAttribute("href"); layout(`${width} ${theme} list`);
+      doc().querySelector(".point").click(); await until(() => doc().querySelector("dialog[open]"), "looking back"); await pause(260); layout(`${width} ${theme} look back`); await tap("Close"); await closed();
+      await tap("Record something"); await until(() => doc().querySelector("dialog[open]"), "the panel"); await tap("Connection"); await fill("Who or what?", "Someone new"); await fill("Connected to", "Someone else"); await pause(260); layout(`${width} ${theme} record`); await tap("Close"); await closed();
+      go(first); await until(() => doc().querySelector("main h1"), "an entry"); layout(`${width} ${theme} entry`);
+    }
+    localStorage.removeItem("theme");
+
+    await choose(world); await sees("nothing new"); await tap("Close"); await closed();
+    await choose(world.replace('"current_chapter": 7', '"current_chapter": 12')); await sees("the file says 12"); noFuture(7, "The import panel"); (await until(() => pick("dialog button[type=submit]", "Import"), "Import")).click(); await closed(); await position(7);
+    go(home); await tap("All"); await sees("Sable Quay");
+    log.push("importing again keeps progress and what was written here");
+    go("#/library"); await tap("Add a title"); await fill("Title", "Another story"); await fill("Last chapter finished", "12"); (await until(() => pick("dialog button[type=submit]", "Add"), "Add")).click(); await closed(); await position(12);
+    await tap("Codex"); await sees("Nothing recorded yet"); noFuture(-1, "Another story"); check(!doc().body.innerText.includes("Sable"), "another story's codex holds nothing of this one");
+    await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use");
+  },
+  async codexoffline() {
+    await load(); go("#/library"); await tap("The Lantern Road"); await tap("Finished chapter 8"); await position(8);
+    go("#/library"); await tap("The Lantern Road"); await tap("Codex"); await until(() => doc().querySelector(".point")?.textContent.startsWith("Now, Ch. 8"), "the codex moving on");
+    noFuture(8, "The codex"); check(doc().documentElement.outerHTML.includes("zq8z"), "reading on opens the next chapter's knowledge, without a connection");
+    const search = doc().querySelector("input[type=search]"); search.value = "sable"; search.dispatchEvent(new (win().Event)("input")); await sees("Sable Quay");
+    log.push("search works without a connection");
+  },
+  // A phone that holds data from the first version of the app.
+  async upgrade() {
+    const at = "2026-12-27T10:00:00.000Z", p = (chapter) => ({ volume: null, chapter, page: null });
+    const world = { format: "codex-world", version: 1, fiction: { title: "Old", author: "", cover_url: "", source_url: "", status: "reading", current_chapter: 3 }, tables: { chapters: [{ number: 1 }, { number: 9 }],
+      entities: [{ id: 1, kind: "character", introduced_in: 1 }], assertions: [{ id: 1, kind: "name", subject_id: 1, predicate: "primary", value: "Orla", known_from: 1 }, { id: 2, kind: "fact", subject_id: 1, predicate: "x", value: "zq9z", known_from: 9 }] } };
+    const old = { titles: [{ id: "desktop-1", title: "Old", author: "", format: "serial", status: "reading", ongoing: true, unit: "chapter", length: null, position: p(3), link: "", cover: "", createdAt: at, startedAt: at, finishedAt: null, updatedAt: at }],
+      sessions: [{ id: "s", titleId: "desktop-1", unit: "chapter", from: p(1), to: p(3), startedAt: at, endedAt: at, updatedAt: at }],
+      journal: [{ id: "j", titleId: "desktop-1", kind: "thought", body: "Kept thought", position: p(2), unit: "chapter", rating: null, outcome: null, createdAt: at, updatedAt: at }],
+      worlds: [{ id: "desktop-1-world", titleId: "desktop-1", document: world, updatedAt: at }], meta: [{ id: "changed", value: at }] };
+    await new Promise((done, failed) => {
+      const request = indexedDB.open("codex-phone", 1);
+      request.onupgradeneeded = () => { for (const [store, rows] of Object.entries(old)) { const s = request.result.createObjectStore(store, { keyPath: "id" }); rows.forEach((r) => s.put(r)); } };
+      request.onsuccess = () => { request.result.close(); done(); }; request.onerror = failed;
+    });
+    await load(); await position(3); go("#/journal"); await sees("Kept thought"); go("#/history"); await sees("2 chapters");
+    log.push("what the first version stored is all there");
+    go("#/library"); await tap("Old"); await tap("Codex"); await sees("Orla"); noFuture(3, "The codex");
+    await tap("Record something"); await fill("Who or what?", "Orla"); await fill("What did you learn?", "Keeps bees"); await tap("Save"); await closed(); await load();
+    go("#/library"); await tap("Old"); await tap("Codex"); await sees("Keeps bees");
+    log.push("its story can be read and added to");
   },
   async update() {
     await load(); await sees("A new version is ready");

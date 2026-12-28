@@ -85,6 +85,17 @@ export function setStatus(title, status, now) {
 export const newEntry = (fields, now) => ({ id: newId(), titleId: null, kind: "thought", body: "", position: null, unit: null, rating: null, outcome: null,
   createdAt: now.toISOString(), ...fields, updatedAt: now.toISOString() });
 
+// A web address, completed if needed. Anything a tap should not open is refused.
+export function webLink(value) {
+  const plain = value.trim();
+  if (!plain) return "";
+  const full = /^[a-z][a-z0-9+.-]*:/i.test(plain) ? plain : `https://${plain}`;
+  let url;
+  try { url = new URL(full); } catch { throw new Error("That link is not a web address."); }
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("That link is not a web address.");
+  return url.href;
+}
+
 // Looking things up
 
 export const fold = (s) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
@@ -92,6 +103,9 @@ export function matches(query, ...texts) {
   const all = fold(texts.join(" "));
   return fold(query).split(/\s+/).filter(Boolean).every((word) => all.includes(word));
 }
+
+// A note from the desktop may belong to a chapter the reader has not reached. It appears when they do.
+export const reached = (entry, title) => !entry.id.startsWith("desktop-") || !entry.position || !title || (entry.position[entry.unit] ?? 0) <= (title.position[entry.unit] ?? 0);
 
 export function lastRead(sessions) {
   const last = new Map();

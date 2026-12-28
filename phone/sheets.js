@@ -1,7 +1,6 @@
 // Panels for adding and changing things.
 
-import { webLink } from "./backup.js";
-import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, at, newEntry, newTitle, place, readNumber, setStatus } from "./model.js";
+import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, at, newEntry, newTitle, place, readNumber, setStatus, webLink } from "./model.js";
 import { commit, moveTo, removeEntry, removeTitle, state, titles } from "./store.js";
 import { attempt, chips, drafts, field, form, h, options, sheet, toast } from "./ui.js";
 

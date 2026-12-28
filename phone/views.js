@@ -5,6 +5,7 @@ import { changeStatus, journal, moveTo, sessions, state, titles } from "./store.
 import { entrySheet, moved, progressSheet, titleSheet } from "./sheets.js";
 import { attempt, chips, h, icon, options, toast } from "./ui.js";
 import { importFile, reminders } from "./settings.js";
+import { codexLink, leaveCodex, recordFrom } from "./codexviews.js";
 
 const hue = (id) => { let n = 2166136261; for (const c of id) n = Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0; return n % 360; };
 const page = (title) => `#/title/${encodeURIComponent(title.id)}`;
@@ -86,6 +87,7 @@ export function libraryView() {
 // One title
 
 export function titleView(id) {
+  leaveCodex();
   const title = state.titles.get(id);
   if (!title) return { title: "Not found", back: "#/library", content: h("p", { class: "none" }, "This title is no longer in your library.") };
   const past = sessions(id).filter((s) => !s.setup).sort((a, b) => b.endedAt.localeCompare(a.endedAt)), entries = journal(id), now = new Date();
@@ -105,10 +107,10 @@ export function titleView(id) {
         : h("button", { class: "primary", "data-focus": `finish-${title.id}`, onclick: () => finishNext(title) }, `Finished ${title.unit} ${step(title)}`),
       title.link && h("a", { class: "button", href: title.link, target: "_blank", rel: "noopener noreferrer" }, "Read ↗"))),
     h("label", { class: "status-row" }, h("span", {}, "Status"), h("select", { onchange: (e) => attempt(async () => { const undo = await changeStatus(title, e.target.value); toast(STATUS[e.target.value], "Undo", undo); }) }, options(STATUS, title.status))),
+    h("div", { class: "pair" }, h("a", { class: "button", href: codexLink(id) }, "Codex"), h("button", { onclick: () => recordFrom(id) }, "Record")),
     h("section", {}, h("header", {}, h("h2", {}, "Journal"), h("button", { class: "text", onclick: () => entrySheet({ titleId: id }) }, "Write")),
       entries.length ? h("ul", { class: "entries" }, entries.map((e) => entryCard(e, false))) : h("p", { class: "none" }, "Nothing written yet.")),
-    h("section", {}, h("h2", {}, "History"), past.length ? log : h("p", { class: "none" }, "Reading you record will be listed here.")),
-    title.id.startsWith("desktop-") && h("p", { class: "hint" }, "Characters and other story records from the desktop app are kept with this title. The phone app cannot show them yet.")] };
+    h("section", {}, h("h2", {}, "History"), past.length ? log : h("p", { class: "none" }, "Reading you record will be listed here."))] };
 }
 
 function sessionLine(s, now, named) {

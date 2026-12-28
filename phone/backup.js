@@ -1,21 +1,27 @@
 // Files in and out. Everything read here is untrusted: it is checked field by field and rebuilt.
 
-import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, isPosition } from "./model.js";
+import { ENTRY_KINDS, BASES, MODES } from "./knowledge.js";
+import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, fold, isPosition, webLink } from "./model.js";
+import { Damaged, checkAdded, checkWorld } from "./worldfile.js";
 
-export const FORMAT = "codex-phone", VERSION = 1;
-export const STORES = ["titles", "sessions", "journal", "worlds"];
+export const FORMAT = "codex-phone", VERSION = 2;  // 2 added `knowledge`, and `source` in a world. 1 is still read.
+export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge"];
 
 export const exportDocument = (records, now) => ({
   format: FORMAT, version: VERSION, exportedAt: now.toISOString(),
   ...Object.fromEntries(STORES.map((s) => [s, records[s]])),
 });
 
+// { world } for a story from the desktop app, or { records } for a copy of a phone library.
 export function readFile(text) {
   let file;
   try { file = JSON.parse(text); } catch { throw new Error("This is not a Codex file, or it was cut short."); }
-  if (file?.format === "codex-world") return readWorld(file);
+  if (file?.format === "codex-world") {
+    try { return { world: checkWorld(file) }; } catch (problem) { return damaged(problem); }
+  }
   if (file?.format !== FORMAT) throw new Error("This is not a Codex file.");
-  if (file.version !== VERSION) throw new Error("This file comes from a newer version of the app. Update the app first.");
+  if (![1, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
+  if (file.version === 1) file.knowledge = [];
   const out = {};
   for (const store of STORES) {
     if (!Array.isArray(file[store])) damaged(`its ${store} are missing`);
@@ -24,18 +30,15 @@ export function readFile(text) {
     });
     if (new Set(out[store].map((r) => r.id)).size !== out[store].length) damaged(`${store} repeats a record`);
   }
-  linked(out);
-  return out;
+  const ids = new Set(out.titles.map((t) => t.id));
+  for (const store of STORES.slice(1)) for (const r of out[store]) if (r.titleId !== null && !ids.has(r.titleId)) damaged(`its ${store} belong to no title`);
+  for (const id of ids) try { checkAdded(ofTitle(out.knowledge, id), ofTitle(out.worlds, id)[0]?.document); } catch (problem) { damaged(problem); }
+  return { records: out };
 }
 
-const damaged = (why) => { throw new Error(`This file is damaged, so nothing was imported (${why}).`); };
+const damaged = (why) => { throw new Error(`This file is damaged, so nothing was imported (${why.message ?? why}).`); };
 const need = (ok, what) => { if (!ok) throw new Error(`${what} is not right`); };
-
-function linked(records) {
-  const ids = new Set(records.titles.map((t) => t.id));
-  for (const s of records.sessions) if (!ids.has(s.titleId)) damaged("a session belongs to no title");
-  for (const e of [...records.journal, ...records.worlds]) if (e.titleId !== null && !ids.has(e.titleId)) damaged("a record belongs to no title");
-}
+const ofTitle = (records, id) => records.filter((r) => r.titleId === id);
 
 const object = (r) => { need(r && typeof r === "object" && !Array.isArray(r), "a record"); return r; };
 const text = (r, k, most = 1_000_000) => { const v = r[k] ?? ""; need(typeof v === "string" && v.length <= most, k); return v; };
@@ -47,19 +50,13 @@ const time = (r, k, optional) => {
 };
 const pick = (r, k, choices, optional) => { if (optional && (r[k] ?? null) === null) return null; need(Object.hasOwn(choices, r[k]), k); return r[k]; };
 const flag = (r, k) => { need(typeof r[k] === "boolean", k); return r[k]; };
+const point = (r, k) => { need(isPosition(r[k]), k); return r[k]; };
 const position = (r, k) => {
   const p = object(r[k]);
   return Object.fromEntries(["volume", "chapter", "page"].map((u) => { const v = p[u] ?? null; need(v === null || isPosition(v), k); return [u, v]; }));
 };
-export function webLink(value) {
-  const plain = value.trim();
-  if (!plain) return "";
-  const full = /^[a-z][a-z0-9+.-]*:/i.test(plain) ? plain : `https://${plain}`;
-  let url;
-  try { url = new URL(full); } catch { throw new Error("That link is not a web address."); }
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("That link is not a web address.");
-  return url.href;
-}
+// A record made on the desktop has a number, one made on the phone has text.
+const reference = (r, k, optional) => { if (optional && (r[k] ?? null) === null) return null; need(Number.isSafeInteger(r[k]) || (typeof r[k] === "string" && r[k] && r[k].length <= 500), k); return r[k]; };
 
 const CLEAN = {
   titles: (r) => {
@@ -79,42 +76,25 @@ const CLEAN = {
       position: r.position == null ? null : position(r, "position"), unit: pick(r, "unit", UNITS, true), rating, outcome: pick(r, "outcome", OUTCOMES, true),
       createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
   },
-  // Kept as it came. Whatever shows a world must check it, as the desktop app does.
-  worlds: (r) => ({ id: name(r, "id"), titleId: name(r, "titleId"), document: worldShape(object(r.document)), updatedAt: time(r, "updatedAt") }),
+  worlds: (r) => {
+    const titleId = name(r, "titleId");
+    need(r.id === worldId(titleId), "id");  // One world for each title.
+    return { id: r.id, titleId, source: text(r, "source", 500) || titleId, document: checkWorld(r.document), updatedAt: time(r, "updatedAt") };
+  },
+  knowledge: (r) => {
+    const base = { id: name(r, "id"), titleId: name(r, "titleId"), type: pick(r, "type", { entity: 1, assertion: 1 }), unit: pick(r, "unit", UNITS), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
+    if (base.type === "entity") return { ...base, kind: pick(r, "kind", ENTRY_KINDS), introduced_in: point(r, "introduced_in") };
+    need(Array.isArray(r.links), "links");
+    return { ...base, kind: pick(r, "kind", { name: 1, fact: 1, relationship: 1, identity: 1 }), subject_id: reference(r, "subject_id"), object_id: reference(r, "object_id", true),
+      predicate: text(r, "predicate", 500), value: text(r, "value"), known_from: point(r, "known_from"), basis: pick(r, "basis", BASES),
+      links: r.links.map((l) => ({ target_id: reference(object(l), "target_id"), mode: pick(l, "mode", MODES) })) };
+  },
 };
 
-function worldShape(world) {
-  need(world.format === "codex-world" && world.version === 1, "a world file");
-  object(world.fiction); object(world.tables);
-  need(Object.values(world.tables).every(Array.isArray), "a world file");
-  return world;
-}
+export const worldId = (titleId) => `${titleId}-world`;
 
-// A story from the desktop app. Its ids are built from the story, so importing it again does not add it twice.
-const JUMP = 20;  // Moving further than this at once was setting progress, not reading.
-function readWorld(world) {
-  try {
-    worldShape(world);
-    const { fiction, tables } = world, id = `desktop-${hash(`${fiction.title}\n${fiction.author}`)}`;
-    const spot = (n) => { need(isPosition(n), "a chapter"); return { volume: null, chapter: n, page: null }; };
-    const sessions = (tables.reading_sessions ?? []).map((r, i) => {
-      const read = time(r, "read_at");
-      return { id: `${id}-s${i + 1}`, titleId: id, unit: "chapter", from: spot(r.from_chapter), to: spot(r.to_chapter),
-        ...((r.to_chapter - r.from_chapter > JUMP || r.to_chapter <= r.from_chapter) && { setup: true }), startedAt: read, endedAt: read, updatedAt: read };
-    });
-    const journal = (tables.notes ?? []).map((r) => {
-      const made = time(r, "created_at");
-      return { id: `${id}-n${r.id}`, titleId: id, kind: "thought", body: name({ body: r.body.slice(0, 500) }, "body") && r.body, position: spot(r.chapter), unit: "chapter",
-        rating: null, outcome: null, createdAt: made, updatedAt: made };
-    });
-    const times = [...sessions, ...journal].map((r) => r.updatedAt).sort(), first = times[0] ?? "2000-01-01T00:00:00.000Z";
-    const title = CLEAN.titles({ id, title: fiction.title, author: fiction.author, format: "serial", status: fiction.status, ongoing: fiction.status !== "completed", unit: "chapter",
-      length: null, position: spot(fiction.current_chapter), link: fiction.source_url, cover: "", createdAt: first, startedAt: sessions[0]?.startedAt ?? null,
-      finishedAt: fiction.status === "completed" ? times.at(-1) ?? first : null, updatedAt: times.at(-1) ?? first });
-    // The world has no date of its own, so a different one always replaces the last.
-    return { titles: [title], sessions, journal, worlds: [{ id: `${id}-world`, titleId: id, document: world, updatedAt: title.updatedAt, desktop: true }] };
-  } catch (problem) { return damaged(problem.message); }
-}
+// Built from the story, so that importing it again finds the same title.
+export const sourceOf = ({ fiction }) => `desktop-${hash(`${fiction.title}\n${fiction.author ?? ""}`)}`;
 
 function hash(value) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
@@ -127,20 +107,129 @@ function hash(value) {
   return (b >>> 0).toString(16).padStart(8, "0") + (a >>> 0).toString(16).padStart(8, "0");
 }
 
-// What importing would do. The newer version of a record wins, and nothing is ever removed.
-export function merge(current, incoming) {
-  const puts = {}, counts = {};
-  for (const store of STORES) {
-    const mine = new Map(current[store].map((r) => [r.id, r]));
-    puts[store] = [];
-    counts[store] = { added: 0, updated: 0, kept: 0 };
-    for (const { desktop, ...r } of incoming[store]) {
-      const old = mine.get(r.id);
-      const same = old && JSON.stringify(old) === JSON.stringify(r);
-      const newer = old && !same && (r.updatedAt > old.updatedAt || desktop);
-      if (!old || newer) puts[store].push(r);
-      counts[store][!old ? "added" : newer ? "updated" : "kept"]++;
+const JUMP = 20;  // Moving further than this at once was setting progress, not reading.
+const EARLY = "2000-01-01T00:00:00.000Z";
+const chapter = (n) => ({ volume: null, chapter: n, page: null });
+const when = (value) => { const t = Date.parse(value ?? ""); return Number.isNaN(t) ? EARLY : new Date(t).toISOString(); };
+
+// What a desktop story becomes under one title.
+function unpack({ fiction, tables }, source, titleId) {
+  const sessions = (tables.reading_sessions ?? []).map((r, i) => {
+    const read = when(r.read_at);
+    return { id: `${source}-s${i + 1}`, titleId, unit: "chapter", from: chapter(r.from_chapter), to: chapter(r.to_chapter),
+      ...((r.to_chapter - r.from_chapter > JUMP || r.to_chapter <= r.from_chapter) && { setup: true }), startedAt: read, endedAt: read, updatedAt: read };
+  });
+  const journal = (tables.notes ?? []).map((r) => ({ id: `${source}-n${r.id}`, titleId, kind: "thought", body: r.body, position: chapter(r.chapter), unit: "chapter",
+    rating: null, outcome: null, createdAt: when(r.created_at), updatedAt: when(r.created_at) }));
+  const times = [...sessions, ...journal].map((r) => r.updatedAt).sort(), first = times[0] ?? EARLY, last = times.at(-1) ?? first;
+  const title = { id: titleId, title: fiction.title.trim().slice(0, 500), author: (fiction.author ?? "").slice(0, 500), format: "serial", status: fiction.status, ongoing: fiction.status !== "completed", unit: "chapter", length: null,
+    position: chapter(fiction.current_chapter), link: webLink(fiction.source_url ?? ""), cover: "", createdAt: first, startedAt: sessions[0]?.startedAt ?? null,
+    finishedAt: fiction.status === "completed" ? last : null, updatedAt: last };
+  return { title, sessions, journal };
+}
+
+const none = () => Object.fromEntries(STORES.map((s) => [s, []]));
+
+// What importing a desktop story would do here. `choice` answers the questions it raises:
+//   join      put it with the title of the same name (default), or beside it
+//   progress  "here" (default) or "file", when the file is further along
+//   records   "here" or "file", when they differ. The default never loses anything
+// Nothing written on the phone is ever replaced.
+export function planWorld(current, world, now, choice = {}) {
+  const source = sourceOf(world), stamp = now.toISOString(), puts = none(), questions = {}, notes = [];
+  const holder = current.worlds.find((w) => w.source === source || w.titleId === source)?.titleId ?? source;
+  let title = current.titles.find((t) => t.id === holder);
+  if (!title) {
+    const free = (t) => fold(t.title) === fold(world.fiction.title.trim()) && t.unit === "chapter" && !ofTitle(current.worlds, t.id).length && ofTitle(current.knowledge, t.id).every((r) => r.unit === "chapter");
+    const alike = current.titles.find(free);
+    if (alike) questions.join = true;
+    if (alike && choice.join !== false) title = alike;
+  }
+  const made = unpack(world, source, title?.id ?? source), record = { id: worldId(made.title.id), titleId: made.title.id, source, document: world, updatedAt: stamp };
+  if (!title) return { title: made.title, isNew: true, puts: { ...puts, titles: [made.title], sessions: made.sessions, journal: made.journal, worlds: [record] }, questions, notes };
+
+  const here = title.position.chapter ?? 0, there = world.fiction.current_chapter;
+  if (there > here) {
+    questions.progress = { here, there };
+    if (choice.progress === "file") puts.titles.push({ ...title, position: { ...title.position, chapter: there }, status: title.status === "planned" ? "reading" : title.status, updatedAt: stamp });
+  } else if (there < here) notes.push(`You are further along on this phone, so your place stays at chapter ${here}.`);
+
+  // Reading recorded on the phone is not counted again.
+  const mine = ofTitle(current.sessions, title.id), known = new Set(mine.map((s) => s.id)), own = mine.filter((s) => !s.id.startsWith("desktop-") && !s.setup && s.unit === "chapter");
+  puts.sessions = made.sessions.filter((s) => !known.has(s.id) && !own.some((o) => s.from.chapter < o.to.chapter && o.from.chapter < s.to.chapter));
+  const entries = new Map(current.journal.map((e) => [e.id, e]));
+  let edited = false;
+  for (const e of made.journal) {
+    const old = entries.get(e.id);
+    if (!old) puts.journal.push(e);
+    else if (old.body !== e.body || old.position?.chapter !== e.position.chapter) {
+      if (old.updatedAt === old.createdAt) puts.journal.push({ ...old, body: e.body, position: e.position });
+      else edited = edited || (old.position?.chapter ?? 0) <= here;
     }
   }
-  return { puts, counts };
+  if (edited) notes.push("Notes you changed on this phone stay as they are.");
+
+  const held = ofTitle(current.worlds, title.id)[0], added = ofTitle(current.knowledge, title.id);
+  if (!held) puts.worlds.push(record);
+  else if (JSON.stringify(held.document) !== JSON.stringify(world)) {
+    if (!anchored(added, held.document, world)) notes.push("What you recorded on this phone belongs to story records that this file does not have. The story records here were kept.");
+    else {
+      if (loses(held.document, world)) questions.records = true;
+      if (choice.records ? choice.records === "file" : !questions.records) puts.worlds.push(record);
+    }
+  }
+  return { title, isNew: false, puts, questions, notes };
+}
+
+const table = (world, t) => world.tables[t] ?? [];
+const loses = (old, next) => ["entities", "assertions"].some((t) => { const ids = new Set(table(next, t).map((r) => r.id)); return table(old, t).some((r) => !ids.has(r.id)); });
+
+// Are the desktop records that phone records point at still the same ones? Another database may use the same numbers.
+function anchored(added, old, next) {
+  const names = (w, id) => table(w, "assertions").filter((a) => a.kind === "name" && a.subject_id === id), get = (w, t, id) => table(w, t).find((r) => r.id === id);
+  const sameEntity = (id) => {
+    if (!get(next, "entities", id)) return false;
+    const before = names(old, id), after = names(next, id);
+    return before.some((a) => after.some((b) => fold(a.value) === fold(b.value) || (a.id === b.id && a.created_at && a.created_at === b.created_at)));
+  };
+  const sameRecord = (id) => {
+    const a = get(old, "assertions", id), b = get(next, "assertions", id);
+    return Boolean(a && b && a.kind === b.kind && (a.value === b.value || a.known_from === b.known_from) && sameEntity(a.subject_id));
+  };
+  return added.filter((r) => r.type === "assertion").every((r) => [r.subject_id, r.object_id].filter(Number.isInteger).every(sameEntity)
+    && r.links.map((l) => l.target_id).filter(Number.isInteger).every(sameRecord));
+}
+
+// What importing a phone library would do. The newer version of a record wins, and nothing is ever removed.
+export function merge(current, incoming) {
+  const puts = none(), counts = Object.fromEntries(STORES.map((s) => [s, { added: 0, updated: 0, kept: 0 }])), notes = [];
+  const kept = new Set(), verdicts = new Map();
+  for (const store of STORES) {
+    const mine = new Map(current[store].map((r) => [r.id, r]));
+    for (const r of incoming[store]) {
+      const old = mine.get(r.id);
+      verdicts.set(r, !old ? "added" : r.updatedAt > old.updatedAt && JSON.stringify(old) !== JSON.stringify(r) ? "updated" : "kept");
+    }
+  }
+  // Story records only make sense together. If the two sides do not fit, the ones here stay.
+  for (const { id, title } of incoming.titles) {
+    const after = (store) => { const all = new Map(ofTitle(current[store], id).map((r) => [r.id, r])); for (const r of ofTitle(incoming[store], id)) if (verdicts.get(r) !== "kept") all.set(r.id, r); return [...all.values()]; };
+    const held = ofTitle(current.worlds, id)[0]?.document, world = after("worlds")[0]?.document, added = after("knowledge");
+    try {
+      checkAdded(added, world);
+      if (held && world !== held && !anchored(ofTitle(current.knowledge, id), held, world)) throw new Damaged("");
+      const theirs = ofTitle(incoming.worlds, id)[0]?.document;
+      if (theirs && world !== theirs && !anchored(ofTitle(incoming.knowledge, id), theirs, world)) throw new Damaged("");
+    } catch (problem) {
+      if (!(problem instanceof Damaged)) throw problem;
+      kept.add(id);
+      notes.push(`The story records for ${title} do not fit with the ones here, so yours were kept.`);
+    }
+  }
+  for (const store of STORES) for (const r of incoming[store]) {
+    const does = kept.has(r.titleId) && ["worlds", "knowledge"].includes(store) ? "kept" : verdicts.get(r);
+    if (does !== "kept") puts[store].push(r);
+    counts[store][does]++;
+  }
+  return { puts, counts, notes };
 }

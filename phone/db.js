@@ -1,8 +1,6 @@
 // Storage on this phone. A write either happens completely or not at all.
 
-import { STORES } from "./backup.js";
-
-const NAME = "codex-phone", VERSION = 1;
+const NAME = "codex-phone", VERSION = 2;
 let opening = null;
 
 function open() {
@@ -11,9 +9,10 @@ function open() {
     request.onupgradeneeded = (event) => {
       // Add a numbered step for each new version. Never change an old one.
       if (event.oldVersion < 1) {
-        for (const store of STORES) request.result.createObjectStore(store, { keyPath: "id" });
+        for (const store of ["titles", "sessions", "journal", "worlds"]) request.result.createObjectStore(store, { keyPath: "id" });
         request.result.createObjectStore("meta", { keyPath: "id" });
       }
+      if (event.oldVersion < 2) request.result.createObjectStore("knowledge", { keyPath: "id" });
     };
     request.onsuccess = () => {
       const db = request.result, forget = () => { opening = null; };
@@ -52,6 +51,11 @@ const explain = (problem) => (problem?.name === "QuotaExceededError"
 export const load = (stores) => run(stores, "readonly", (tx) => {
   const requests = stores.map((s) => tx.objectStore(s).getAll());
   return () => Object.fromEntries(stores.map((s, i) => [s, requests[i].result]));
+});
+
+export const loadOne = (store, id) => run([store], "readonly", (tx) => {
+  const request = tx.objectStore(store).get(id);
+  return () => request.result;
 });
 
 // puts: { store: [records] }, removals: { store: [ids] }. Remembers when data last changed, for the backup reminder.

@@ -3,6 +3,7 @@
 import { start, onChange } from "./store.js";
 import { h, icon, toast } from "./ui.js";
 import { historyView, journalView, libraryView, nowView, titleView } from "./views.js";
+import { codexView } from "./codexviews.js";
 import { installed, settingsView } from "./settings.js";
 
 const TABS = [["", "Reading", "now", nowView], ["library", "Library", "library", libraryView], ["journal", "Journal", "journal", journalView], ["history", "History", "history", historyView]];
@@ -14,10 +15,11 @@ const top = h("header", { class: "top" }), main = h("main", { id: "main", tabind
 history.scrollRestoration = "manual";
 
 function draw() {
-  const [, name = "", id] = location.hash.split("/"), here = location.hash || "#/";
+  const [, name = "", id, entry] = location.hash.split("/"), here = location.hash || "#/";
   const tab = TABS.find(([key]) => key === name);
   const moved = shown !== here;
-  const view = name === "title" ? titleView(decodeURIComponent(id ?? "")) : name === "settings" ? settingsView() : (tab ?? TABS[0])[3](moved);
+  const view = name === "title" ? titleView(decodeURIComponent(id ?? "")) : name === "codex" ? codexView(decodeURIComponent(id ?? ""), entry && decodeURIComponent(entry), draw, moved) : name === "settings" ? settingsView() : (tab ?? TABS[0])[3](moved);
+  if (view.waiting) return;  // It calls again when its records have been read.
   if (moved && shown !== null && !shown.startsWith("#/title/")) places.set(shown, scrollY);
   // Redrawing must not take the cursor out of a search box.
   const typing = !moved && main.contains(document.activeElement) && document.activeElement.type === "search";
@@ -26,7 +28,7 @@ function draw() {
   top.replaceChildren(view.back ? h("a", { class: "round", href: view.back, "aria-label": "Back", onclick: (e) => { if (history.state?.inside) { e.preventDefault(); history.back(); } } }, icon("back")) : "",
     h(view.title ? "h1" : "span", {}, view.title), ...(view.actions ?? []));
   main.replaceChildren(...[view.content].flat(Infinity).filter(Boolean));
-  const active = name === "title" ? "library" : name === "settings" ? null : tab ? name : "";
+  const active = name === "title" || name === "codex" ? "library" : name === "settings" ? null : tab ? name : "";
   tabs.replaceChildren(...TABS.map(([key, label, picture]) => h("a", { href: `#/${key}`, "aria-current": key === active && "page" }, icon(picture), h("span", {}, label))));
   document.title = view.title ? `${view.title} · Codex` : "Codex";
   if (focused) main.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
