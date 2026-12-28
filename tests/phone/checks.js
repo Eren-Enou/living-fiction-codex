@@ -25,6 +25,12 @@ async function load() {
   frame.src = "about:blank"; await pause(50);
   frame.src = "/app/"; await until(() => doc().querySelector(".tabs"), "the app opening");
 }
+let copied = null, pasted = "";
+const paste = async () => { await tap("Paste"); await until(() => doc().querySelector("dialog textarea").value.includes(pasted), "the text being pasted"); };
+function clipboard(works = true) {
+  Object.defineProperty(win().navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { if (!works) throw new Error(); copied = t; }, readText: async () => pasted } });
+  if (!works) win().document.execCommand = () => false;
+}
 const position = (n) => until(() => doc().querySelector(".position b")?.textContent === String(n), `position ${n}`);
 
 async function choose(content) {
@@ -52,6 +58,38 @@ function layout(where) {
   }
 }
 
+async function workspace() {
+  const world = await (await fetch("/test/world.json")).text();
+  await load(); clipboard();
+  await choose(world); await sees("read to chapter 7"); await tap("Import"); await closed(); await position(7);
+  const titlePage = win().location.hash;
+  await tap("Discuss"); await sees("Talk with an assistant");
+  return { titlePage, home: win().location.hash };
+}
+
+// A phone that holds data from an older version of the app.
+async function older(version) {
+  const at = "2026-12-27T10:00:00.000Z", p = (chapter) => ({ volume: null, chapter, page: null });
+  const world = { format: "codex-world", version: 1, fiction: { title: "Old", author: "", cover_url: "", source_url: "", status: "reading", current_chapter: 3 }, tables: { chapters: [{ number: 1 }, { number: 9 }],
+    entities: [{ id: 1, kind: "character", introduced_in: 1 }], assertions: [{ id: 1, kind: "name", subject_id: 1, predicate: "primary", value: "Orla", known_from: 1 }, { id: 2, kind: "fact", subject_id: 1, predicate: "x", value: "zq9z", known_from: 9 }] } };
+  const old = { titles: [{ id: "desktop-1", title: "Old", author: "", format: "serial", status: "reading", ongoing: true, unit: "chapter", length: null, position: p(3), link: "", cover: "", createdAt: at, startedAt: at, finishedAt: null, updatedAt: at }],
+    sessions: [{ id: "s", titleId: "desktop-1", unit: "chapter", from: p(1), to: p(3), startedAt: at, endedAt: at, updatedAt: at }],
+    journal: [{ id: "j", titleId: "desktop-1", kind: "thought", body: "Kept thought", position: p(2), unit: "chapter", rating: null, outcome: null, createdAt: at, updatedAt: at }],
+    worlds: [{ id: "desktop-1-world", titleId: "desktop-1", document: world, updatedAt: at }], meta: [{ id: "changed", value: at }] };
+  if (version > 1) old.knowledge = [{ id: "k", titleId: "desktop-1", unit: "chapter", type: "assertion", createdAt: at, updatedAt: at, kind: "fact", subject_id: 1, object_id: null, predicate: "trade", value: "Mends nets", basis: "narrative", known_from: 2, links: [] }];
+  await new Promise((done, failed) => {
+    const request = indexedDB.open("codex-phone", version);
+    request.onupgradeneeded = () => { for (const [store, rows] of Object.entries(old)) { const s = request.result.createObjectStore(store, { keyPath: "id" }); rows.forEach((r) => s.put(r)); } };
+    request.onsuccess = () => { request.result.close(); done(); }; request.onerror = failed;
+  });
+  await load(); await position(3); go("#/journal"); await sees("Kept thought"); go("#/history"); await sees("2 chapters");
+  log.push("what the first version stored is all there");
+  go("#/library"); await tap("Old"); await tap("Codex"); await sees("Orla"); if (version > 1) { await tap("All"); await tap("Orla"); await sees("Mends nets"); go(win().location.hash.replace("entry", "codex").split("/").slice(0, 3).join("/")); await tap("Overview"); } noFuture(3, "The codex");
+  await tap("Record something"); await fill("Who or what?", "Orla"); await fill("What did you learn?", "Keeps bees"); await tap("Save"); await closed(); await load();
+  go("#/library"); await tap("Old"); await tap("Codex"); await sees("Keeps bees");
+  log.push("its story can be read and added to");
+  await tap("Back"); await tap("Discuss"); await tap("Refresh my memory"); await sees("Copy"); await tap("Close"); await closed();
+}
 const runs = {
   async first() {
     await load();
@@ -203,27 +241,104 @@ const runs = {
     const search = doc().querySelector("input[type=search]"); search.value = "sable"; search.dispatchEvent(new (win().Event)("input")); await sees("Sable Quay");
     log.push("search works without a connection");
   },
-  // A phone that holds data from the first version of the app.
-  async upgrade() {
-    const at = "2026-12-27T10:00:00.000Z", p = (chapter) => ({ volume: null, chapter, page: null });
-    const world = { format: "codex-world", version: 1, fiction: { title: "Old", author: "", cover_url: "", source_url: "", status: "reading", current_chapter: 3 }, tables: { chapters: [{ number: 1 }, { number: 9 }],
-      entities: [{ id: 1, kind: "character", introduced_in: 1 }], assertions: [{ id: 1, kind: "name", subject_id: 1, predicate: "primary", value: "Orla", known_from: 1 }, { id: 2, kind: "fact", subject_id: 1, predicate: "x", value: "zq9z", known_from: 9 }] } };
-    const old = { titles: [{ id: "desktop-1", title: "Old", author: "", format: "serial", status: "reading", ongoing: true, unit: "chapter", length: null, position: p(3), link: "", cover: "", createdAt: at, startedAt: at, finishedAt: null, updatedAt: at }],
-      sessions: [{ id: "s", titleId: "desktop-1", unit: "chapter", from: p(1), to: p(3), startedAt: at, endedAt: at, updatedAt: at }],
-      journal: [{ id: "j", titleId: "desktop-1", kind: "thought", body: "Kept thought", position: p(2), unit: "chapter", rating: null, outcome: null, createdAt: at, updatedAt: at }],
-      worlds: [{ id: "desktop-1-world", titleId: "desktop-1", document: world, updatedAt: at }], meta: [{ id: "changed", value: at }] };
-    await new Promise((done, failed) => {
-      const request = indexedDB.open("codex-phone", 1);
-      request.onupgradeneeded = () => { for (const [store, rows] of Object.entries(old)) { const s = request.result.createObjectStore(store, { keyPath: "id" }); rows.forEach((r) => s.put(r)); } };
-      request.onsuccess = () => { request.result.close(); done(); }; request.onerror = failed;
-    });
-    await load(); await position(3); go("#/journal"); await sees("Kept thought"); go("#/history"); await sees("2 chapters");
-    log.push("what the first version stored is all there");
-    go("#/library"); await tap("Old"); await tap("Codex"); await sees("Orla"); noFuture(3, "The codex");
-    await tap("Record something"); await fill("Who or what?", "Orla"); await fill("What did you learn?", "Keeps bees"); await tap("Save"); await closed(); await load();
-    go("#/library"); await tap("Old"); await tap("Codex"); await sees("Keeps bees");
-    log.push("its story can be read and added to");
+  async companion() {
+    const { titlePage, home } = await workspace();
+
+    // At every point, whatever is asked and included, the copied text stops there.
+    for (let n = 7; n >= 0; n--) {
+      await until(() => doc().querySelector(".point").textContent.includes(n ? `Ch. ${n}` : "Before the start"), `chapter ${n}`);
+      for (const topic of ["Refresh my memory", "A character", "Relationships", "Theories", "What I just read"]) {
+        await tap(topic); await until(() => doc().querySelector("dialog"), topic); noFuture(n, topic);
+        for (const box of doc().querySelectorAll("dialog input[type=checkbox]")) if (!box.checked) box.click();
+        noFuture(n, `${topic}, with everything`);
+        const text = doc().querySelector("dialog details textarea").value;
+        if (!text.includes(n ? `have not read past chapter ${n}.` : "have not read past the start")) throw new Error(`The prompt at ${n} does not say where to stop`);
+        await tap("Close"); await closed();
+      }
+      await tap("Find things to record"); await until(() => doc().querySelector("dialog"), "the panel"); noFuture(n, "Asking for suggestions"); await tap("Close"); await closed();
+      if (n) await tap("One chapter back");
+    }
+    log.push("no prompt holds a later chapter, at any point");
+    await tap("Now"); await until(() => doc().querySelector(".point").textContent.startsWith("Now"), "now");
+
+    // What was typed at one point is not offered further back.
+    await tap("Theories"); await fill("Your question", "Is it about zq7z?"); await tap("Close"); await closed();
+    await tap("One chapter back"); await tap("Theories"); noFuture(6, "The panel for asking"); check(doc().querySelector("dialog textarea").value === "", "a draft stays at its point"); await tap("Close"); await closed(); await tap("Now");
+    await load(); go(home); await tap("Theories"); await until(() => doc().querySelector("dialog textarea")?.value === "Is it about zq7z?", "the draft coming back");
+    clipboard(); await tap("Copy"); await sees("The text is copied");
+    check(copied.includes("NO SPOILERS") && copied.includes("The Lantern Road") && copied.includes("Is it about zq7z?"), "the prompt is copied");
+    noFuture(7, "The question"); const asked = win().location.hash;
+
+    // iOS closes the app while the reader is with the assistant.
+    frame.src = "about:blank"; await pause(50); frame.src = "/app/"; await sees("Paste the answer");
+    check(win().location.hash === asked, "the app opens where the reader left it"); clipboard();
+    await tap("Paste the answer"); pasted = copied; await paste(); await tap("Save"); await sees("Copy the assistant's answer instead");
+    doc().querySelector("dialog textarea").value = ""; pasted = "It <b>could</b> be the lantern zq7z."; await paste(); await tap("Save"); await closed(); await sees("It <b>could</b> be");
+    await tap("Add thoughts"); await fill("Thoughts", "I doubt it zq7z"); await tap("Save"); await closed(); await sees("I doubt it");
+    go(home); await sees("Saved"); await tap("One chapter back"); await until(() => doc().querySelector(".point").textContent.includes("Ch. 6"), "chapter 6"); noFuture(6, "The discussions"); check(![...doc().querySelectorAll("main h2")].some((x) => /Saved|Carry on/.test(x.textContent)), "a discussion is not there before it happened");
+    go(asked); await sees("no such discussion at Ch. 6"); noFuture(6, "The discussion"); go(titlePage); await position(7); go(asked); await sees("I doubt it");
+    await tap("Follow up"); await fill("Your question", "And the bridge?"); check(doc().querySelector("dialog details textarea").value.includes("I asked: Is it about zq7z?"), "a follow-up takes the discussion along"); await tap("Close"); await closed();
+
+    await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use");
   },
+  async suggestions() {
+    const { titlePage, home } = await workspace();
+    await tap("Something else"); await fill("Your question", "Why the lantern?"); await tap("Copy"); await sees("The text is copied"); const asked = win().location.hash;
+    await tap("Paste the answer"); pasted = "Nobody can say yet."; await paste(); await tap("Save"); await closed(); await sees("Nobody can say yet");
+    // From a summary to the codex, by way of the reader's decisions.
+    go(home); await tap("Find things to record"); await tap("Copy"); await sees("Write a few words");
+    await fill("Summary", "Wren met Tamsin, a smith, at the bridge."); await tap("Copy"); await sees("Paste the answer"); const waiting = win().location.hash;
+    check(copied.includes("JSON SCHEMA") && copied.includes("Wren met Tamsin"), "the request is copied");
+    const answer = (more) => JSON.stringify({ format: "codex-proposals", version: 1, fiction: "The Lantern Road", chapter: 7, entities: [{ key: "tamsin", kind: "character", name: "Tamsin", description: "A smith" }, { key: "ghost", kind: "character", name: "Pale Man", description: "Unsure" }],
+      relationships: [{ from: "tamsin", label: "friend of", to: "Wren Ashdown zq1z", basis: "narrative", quote: "met at the bridge" }], facts: [{ entry: "Tamsin", label: "secret", text: "Knows the road", basis: "theory" }], ...more });
+    await tap("Paste the answer"); pasted = answer({ facts: [{ entry: 99999, label: "x", text: "y", basis: "narrative" }] }); await paste(); await tap("Check it"); await sees("not known at this chapter");
+    doc().querySelector("dialog textarea").value = ""; pasted = `Sure!\n\`\`\`json\n${answer()}\n\`\`\``; await paste(); await tap("Check it"); await closed(); await sees("Pale Man"); noFuture(7, "The suggestions");
+    go(titlePage); await tap("Codex"); await tap("All"); check(!doc().querySelector("main").innerText.includes("Tamsin"), "suggestions are not in the codex before they are accepted");
+    await load(); go(waiting); await tap("Reject Pale Man"); await until(() => !pick("button", "Reject Pale Man"), "it being rejected");
+    await tap("Edit secret"); await fill("Text", "Knows the old road"); await tap("Save"); await closed(); await sees("old road");
+    await tap("Add friend of"); await until(() => !pick("button", "Add Tamsin"), "the entry going along"); await tap("Add secret"); await sees("Everything here is decided");
+    const codexPage = titlePage.replace("title", "codex"); go(codexPage); await tap("All"); await tap("Tamsin"); await sees("friend of"); await sees("Unverified");
+    await tap("A smith"); await sees("Suggested by an assistant"); await tap("I checked this"); await closed(); await until(() => !pick(".record", "A smith").textContent.includes("Unverified"), "it being checked");
+    go(waiting); await sees("Everything here is decided"); await tap("Take back"); await sees("You have checked or changed this"); log.push("suggestions become knowledge one by one, and stay unverified until checked");
+
+    // Putting mistakes right.
+    go(codexPage); await tap("All"); await tap("Tamsin"); await tap("Name and first meeting"); await fill("Learned at", "5"); await tap("Save"); await closed(); await sees("First met: Ch. 5");
+    await tap("Record"); await tap("Other name"); await fill("Other name", "Tam"); await tap("Save"); await closed();
+    go(codexPage); await until(() => doc().querySelector("input[type=search]"), "the codex"); await tap("Record something"); await fill("Who or what?", "Tamsinn"); await tap("Character"); await fill("What did you learn?", "Has a forge"); await tap("Save"); await closed();
+    await tap("All"); await tap("Look for duplicates"); await sees("Tamsin and Tamsinn"); [...doc().querySelectorAll("dialog li")].find((l) => l.textContent.includes("Tamsinn")).querySelector("button").click(); await sees("Merge into"); await tap("Merge"); await closed();
+    await until(() => doc().querySelectorAll(".rows a").length && [...doc().querySelectorAll(".rows strong")].filter((s) => s.textContent.startsWith("Tams")).length === 1, "one of them left"); await tap("Tams"); await sees("Has a forge"); await sees("A smith"); await sees("was merged into this");
+    await tap("Separate"); await until(() => !doc().body.innerText.includes("was merged into this"), "them being apart"); await tap("Undo"); await sees("was merged into this");
+    await tap("Discuss"); await until(() => labelled("About")?.value.startsWith("Tams"), "asking about this entry"); await tap("Close"); await closed();
+
+    go(codexPage); await tap("Overview"); await tap("Send to the desktop app"); let file; const make = win().URL.createObjectURL; win().URL.createObjectURL = (blob) => { file = blob; return make.call(win().URL, blob); };
+    await tap("Save as a file"); await until(() => file, "a file"); const sent = JSON.parse(await file.text()); check(sent.format === "codex-world" && JSON.stringify(sent).includes("Has a forge"), "the desktop gets what was written here"); await tap("Close"); await closed();
+    go("#/library"); await tap("Add a title"); await fill("Title", "Another story"); await fill("Last chapter finished", "12"); (await until(() => pick("dialog button[type=submit]", "Add"), "Add")).click(); await closed(); await position(12);
+    await tap("Discuss"); await sees("Talk with an assistant"); check(!/Tams|zq/.test(doc().querySelector("main").innerHTML), "another story shares nothing");
+    for (const topic of ["Refresh my memory", "Find things to record"]) { await tap(topic); check(!/Tams|zq/.test([...doc().querySelectorAll("dialog textarea")].map((a) => a.value).join()), `nor does its text: ${topic}`); await tap("Close"); await closed(); }
+    go(asked.replace(/talk\/[^/]+/, win().location.hash.slice(2))); await sees("no such discussion here");
+    // Everything goes out and comes back.
+    go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); file = null; win().URL.createObjectURL = (blob) => { file = blob; return make.call(win().URL, blob); }; await tap("Save as a file"); await until(() => file, "a file"); const whole = await file.text(); await tap("I have the file"); await closed();
+    go(titlePage); await tap("Edit"); await tap("Delete this title"); await tap("Delete"); await until(() => win().location.hash === "#/library", "it being deleted");
+    await choose(whole); await tap("Import "); await closed(); go(asked); await sees("Nobody can say yet"); go(waiting); await sees("Everything here is decided"); log.push("discussions and suggestions survive export, deletion and import");
+  },
+  async companionoffline() {
+    await load(); clipboard(); go("#/library"); await tap("The Lantern Road"); await tap("Finished chapter 8"); await position(8); await tap("Discuss");
+    await tap("Refresh my memory"); noFuture(8, "The prompt"); await tap("Copy"); await sees("The text is copied"); check(copied.includes("zq8z"), "a prompt is made without a connection, with the newest chapter");
+    clipboard(false); await tap("Copy it again"); await tap("Copy"); await sees("did not allow copying"); check([...doc().querySelectorAll("dialog textarea")].at(-1).value.includes("NO SPOILERS"), "where copying is refused, the text can be selected"); await tap("I copied it"); await closed();
+    await tap("Back"); await until(() => doc().querySelector(".topics"), "the workspace"); check([...doc().querySelectorAll(".rows small")].filter((s) => s.textContent.startsWith("Waiting for an answer")).length === 1, "copying again asks only once");
+  },
+  async companionlayout() {
+    await load(); go("#/library"); await tap("The Lantern Road"); await tap("Discuss"); await until(() => doc().querySelector(".topics"), "the workspace"); const home = win().location.hash, links = [...doc().querySelectorAll(".rows a")].map((a) => a.getAttribute("href"));
+    for (const [width, height] of [[320, 568], [430, 932]]) for (const theme of ["light", "dark"]) {
+      localStorage.setItem("theme", theme); Object.assign(frame, { width, height }); await load();
+      for (const hash of [home, home.replace("talk", "title"), ...links]) { go(hash); await until(() => doc().querySelector("main").children.length, hash); await pause(60); layout(`${width} ${theme} ${hash.slice(0, 9)}`); }
+      go(home);
+      for (const name of ["Theories", "Find things to record", "Write down your thoughts"]) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); doc().querySelectorAll("dialog details").forEach((d) => { d.open = true; }); await pause(260); const d = doc().querySelector("dialog"); check(d.scrollWidth <= d.clientWidth, `${width} ${name}: the panel fits`); layout(`${width} ${theme} ${name}`); await tap("Close"); await closed(); }
+    }
+    localStorage.removeItem("theme");
+  },
+  async upgrade() { await older(1); },
+  async upgradesecond() { await older(2); },
   async update() {
     await load(); await sees("A new version is ready");
     const old = win(); old.marker = true;

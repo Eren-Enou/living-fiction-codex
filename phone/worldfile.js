@@ -88,10 +88,12 @@ export function checkWorld(world) {
 // Phone records of one story, checked against each other and the desktop file they may add to.
 export function checkAdded(added, world) {
   const tables = world?.tables ?? {}, entities = new Set((tables.entities ?? []).map((e) => e.id)), assertions = new Set((tables.assertions ?? []).map((a) => a.id));
-  for (const r of added) (r.type === "entity" ? entities : assertions).add(r.id);
+  for (const r of added) if (r.type !== "merge") (r.type === "entity" ? entities : assertions).add(r.id);
   if (new Set(added.map((r) => r.unit)).size > 1 || (world && added.some((r) => r.unit !== "chapter"))) refuse("story records count in different units");
   for (const r of added) {
+    if (r.type === "merge" && (!entities.has(r.gone_id) || !entities.has(r.kept_id) || r.gone_id === r.kept_id)) refuse("a merge refers to something that is not there");
     if (r.type !== "assertion") continue;
+    if (r.checked && r.basis !== "narrative") refuse("a story record breaks the rules");
     if (!entities.has(r.subject_id) || (r.object_id !== null && !entities.has(r.object_id)) || r.links.some((l) => !assertions.has(l.target_id) || l.target_id === r.id)) refuse("a story record refers to something that is not there");
     if (!RULES.assertions(r)) refuse("a story record breaks the rules");
   }

@@ -52,8 +52,7 @@ export async function changeStatus(title, status) {
 }
 
 export async function removeTitle(id) {
-  const { worlds, knowledge } = await load(["worlds", "knowledge"]), mine = (r) => r.titleId === id;
-  const gone = { titles: [state.titles.get(id)], sessions: sessions(id), journal: [...state.journal.values()].filter(mine), worlds: worlds.filter(mine), knowledge: knowledge.filter(mine) };
+  const all = await load(STORES), gone = Object.fromEntries(STORES.map((s) => [s, all[s].filter((r) => (s === "titles" ? r.id : r.titleId) === id)]));
   await commit({}, Object.fromEntries(STORES.map((s) => [s, gone[s].map((r) => r.id)])));
   return () => commit(gone);
 }

@@ -1,6 +1,6 @@
 // Storage on this phone. A write either happens completely or not at all.
 
-const NAME = "codex-phone", VERSION = 2;
+const NAME = "codex-phone", VERSION = 3;
 let opening = null;
 
 function open() {
@@ -13,6 +13,7 @@ function open() {
         request.result.createObjectStore("meta", { keyPath: "id" });
       }
       if (event.oldVersion < 2) request.result.createObjectStore("knowledge", { keyPath: "id" });
+      if (event.oldVersion < 3) for (const store of ["discussions", "batches"]) request.result.createObjectStore(store, { keyPath: "id" });
     };
     request.onsuccess = () => {
       const db = request.result, forget = () => { opening = null; };

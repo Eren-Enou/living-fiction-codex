@@ -4,6 +4,7 @@ import { start, onChange } from "./store.js";
 import { h, icon, toast } from "./ui.js";
 import { historyView, journalView, libraryView, nowView, titleView } from "./views.js";
 import { codexView } from "./codexviews.js";
+import { reviewView, talkView } from "./talkviews.js";
 import { installed, settingsView } from "./settings.js";
 
 const TABS = [["", "Reading", "now", nowView], ["library", "Library", "library", libraryView], ["journal", "Journal", "journal", journalView], ["history", "History", "history", historyView]];
@@ -18,7 +19,8 @@ function draw() {
   const [, name = "", id, entry] = location.hash.split("/"), here = location.hash || "#/";
   const tab = TABS.find(([key]) => key === name);
   const moved = shown !== here;
-  const view = name === "title" ? titleView(decodeURIComponent(id ?? "")) : name === "codex" ? codexView(decodeURIComponent(id ?? ""), entry && decodeURIComponent(entry), draw, moved) : name === "settings" ? settingsView() : (tab ?? TABS[0])[3](moved);
+  const of = decodeURIComponent(id ?? ""), part = entry && decodeURIComponent(entry), story = { title: titleView, codex: codexView, talk: talkView, review: reviewView };
+  const view = name === "title" ? titleView(of) : Object.hasOwn(story, name) ? story[name](of, part, draw, moved) : name === "settings" ? settingsView() : (tab ?? TABS[0])[3](moved);
   if (view.waiting) return;  // It calls again when its records have been read.
   if (moved && shown !== null && !shown.startsWith("#/title/")) places.set(shown, scrollY);
   // Redrawing must not take the cursor out of a search box.
@@ -28,12 +30,19 @@ function draw() {
   top.replaceChildren(view.back ? h("a", { class: "round", href: view.back, "aria-label": "Back", onclick: (e) => { if (history.state?.inside) { e.preventDefault(); history.back(); } } }, icon("back")) : "",
     h(view.title ? "h1" : "span", {}, view.title), ...(view.actions ?? []));
   main.replaceChildren(...[view.content].flat(Infinity).filter(Boolean));
-  const active = name === "title" || name === "codex" ? "library" : name === "settings" ? null : tab ? name : "";
+  const active = Object.hasOwn(story, name) ? "library" : name === "settings" ? null : tab ? name : "";
   tabs.replaceChildren(...TABS.map(([key, label, picture]) => h("a", { href: `#/${key}`, "aria-current": key === active && "page" }, icon(picture), h("span", {}, label))));
   document.title = view.title ? `${view.title} · Codex` : "Codex";
   if (focused) main.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   if (moved) { scrollTo(0, places.get(here) ?? 0); if (name === "title") places.delete(here); }
   shown = here;
+  try { localStorage.setItem("place", JSON.stringify({ hash: ["talk", "review"].includes(name) ? here : "", time: Date.now() })); } catch { /* It opens at the start instead. */ }
+}
+
+// iOS often closes the app while the reader is with their assistant. Opened again soon after, it goes on where it was.
+function resume() {
+  if (location.hash.length > 2) return;
+  try { const { hash, time } = JSON.parse(localStorage.getItem("place")) ?? {}; if (hash && Date.now() - time < 3 * 3_600_000) history.replaceState(null, "", hash); } catch { /* Nothing to go back to. */ }
 }
 
 async function open() {
@@ -45,6 +54,7 @@ async function open() {
     return;
   }
   root.replaceChildren(top, main, tabs);
+  resume();
   onChange(draw);
   // The first screen has nothing to go back to. Every later one does, also after returning to it.
   if (!history.state) history.replaceState({ inside: false }, "");

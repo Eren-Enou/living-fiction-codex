@@ -1,11 +1,14 @@
 // A story's encyclopedia, as the reader knew it at the chosen point.
 
-import { codex, prepare } from "./codex.js";
-import { knowledgeSheet, recordSheet } from "./codexsheets.js";
+import { codex, forDesktop, forget, prepare } from "./codex.js";
+import { duplicatesSheet, editSheet, knowledgeSheet, mergeSheet, recordSheet } from "./codexsheets.js";
 import { BASES, ENTRY_KINDS, findEntry, gist, refresher, search, sentence } from "./knowledge.js";
 import { UNITS, place } from "./model.js";
 import { state } from "./store.js";
-import { attempt, chips, h, icon, sheet } from "./ui.js";
+import { fileSheet } from "./settings.js";
+import { topicFor } from "./talk.js";
+import { askSheet, talkLink } from "./talksheets.js";
+import { attempt, chips, h, icon, sheet, toast } from "./ui.js";
 
 // Looking back lasts while the reader stays in one codex. Opening it always starts from now.
 const looking = { id: null, at: null, kind: "overview", query: "" };
@@ -14,27 +17,32 @@ export function leaveCodex() { Object.assign(looking, { id: null, at: null, kind
 export const codexLink = (id, entry) => `#/codex/${encodeURIComponent(id)}${entry === undefined ? "" : `/${encodeURIComponent(entry)}`}`;
 export const recordFrom = (id) => attempt(async () => { await prepare(id); const known = codex(id); if (known.broken) throw new Error("The story records cannot be read."); recordSheet(id, known); });
 
-export function codexView(id, entryId, redraw, moved) {
+// What every screen about a story needs first: { title, known, go }, or { early } with something to show instead.
+export function enter(id, redraw) {
   const title = state.titles.get(id);
-  if (!title) return { title: "Not found", back: "#/library", content: h("p", { class: "none" }, "This title is no longer in your library.") };
+  if (!title) return { early: { title: "Not found", back: "#/library", content: h("p", { class: "none" }, "This title is no longer in your library.") } };
   if (looking.id !== id) { leaveCodex(); looking.id = id; }
   const known = codex(id, looking.at);
   if (!known) {
     const here = location.hash;
     prepare(id).then(() => { if (location.hash === here && codex(id)) redraw(); }).catch((problem) => attempt(() => { throw problem; }));
-    return { waiting: true };
+    return { early: { waiting: true } };
   }
-  const back = entryId === undefined ? `#/title/${encodeURIComponent(id)}` : codexLink(id);
-  if (known.broken) return { title: "Codex", back, content: h("p", { class: "none" }, "The story records for this title are damaged and cannot be shown. Your progress and journal are not affected. Import the story again from the desktop app.") };
+  if (known.broken) return { early: { title: "Codex", back: `#/title/${encodeURIComponent(id)}`, content: h("p", { class: "none" }, "The story records for this title are damaged and cannot be shown. Your progress and journal are not affected. Import the story again from the desktop app.") } };
+  return { title, known, go: (at) => { looking.at = at === null || at >= known.progress ? null : at; redraw(); } };
+}
+
+export function codexView(id, entryId, redraw, moved) {
+  const { early, title, known, go } = enter(id, redraw), back = entryId === undefined ? `#/title/${encodeURIComponent(id)}` : codexLink(id);
+  if (early) return early;
   if (moved && entryId === undefined) looking.query = "";
   const add = h("button", { class: "round", "aria-label": "Record something", onclick: () => recordSheet(id, known, entryId && findEntry(known.view, entryId)) }, icon("add"));
-  const go = (at) => { looking.at = at === null || at >= known.progress ? null : at; redraw(); };
   return { title: entryId === undefined ? title.title : "", back, actions: [add], content: [pointBar(known, go), ...(entryId === undefined ? home(id, known, redraw) : entryPage(id, known, entryId))] };
 }
 
-const at = (known, n) => (n === 0 ? "Before the start" : place({ [known.unit]: n }, known.unit));
+export const at = (known, n) => (n === 0 ? "Before the start" : place({ [known.unit]: n }, known.unit));
 
-function pointBar(known, go) {
+export function pointBar(known, go) {
   const { progress, unit } = known, name = known.view.chapters.find((c) => c.number === known.at)?.title;
   const step = (symbol, label, to, off) => h("button", { class: "round", "aria-label": label, "data-focus": label, disabled: off, onclick: () => go(to) }, symbol);
   return h("div", { class: `when${known.now ? "" : " past"}` },
@@ -78,7 +86,7 @@ function home(id, known, redraw) {
       body.replaceChildren(found.length ? h("ul", { class: "rows" }, found.map(({ entry, matches }) => row(entry, matches.filter((m) => m.label !== "name" || m.text !== entry.name).map((m) => (m.label === "name" ? `Also ${m.text}` : m.text))[0])))
         : h("p", { class: "none" }, `Nothing you know ${known.now ? "" : "at this point "}matches.`));
     } else if (looking.kind === "overview") body.replaceChildren(...overview(id, known, row));
-    else body.replaceChildren(h("ul", { class: "rows" }, view.entries.filter((e) => looking.kind === "all" || e.kind === looking.kind).map((e) => row(e))));
+    else body.replaceChildren(h("ul", { class: "rows" }, view.entries.filter((e) => looking.kind === "all" || e.kind === looking.kind).map((e) => row(e))), looking.kind === "all" && known.now && view.entries.length > 1 ? h("button", { class: "wide", onclick: () => duplicatesSheet(id, known) }, "Look for duplicates") : "");
   };
   draw();
   return [h("div", { class: "find" }, h("input", { type: "search", enterkeyhint: "search", placeholder: "Names, aliases, facts", "aria-label": "Search the codex", value: looking.query, oninput: (e) => { looking.query = e.target.value; draw(); } })),
@@ -98,7 +106,8 @@ function overview(id, known, row) {
     now.mysteries.length > 0 && section("Open mysteries", h("ul", { class: "rows" }, now.mysteries.map((e) => row(e))), now.moreMysteries > 0 && h("p", { class: "hint" }, `And ${now.moreMysteries} more`)),
     now.characters.length > 0 && section("Main characters", h("ul", { class: "rows" }, now.characters.map((e) => row(e)))),
     now.theories.length > 0 && section("Theories", h("ul", { class: "log" }, now.theories.map((a) => recordLine(id, known, a, true)))),
-    check && h("p", { class: "hint" }, `What you knew by ${at(known, check.chapter)} was written down in one go, so earlier points show less than you knew.`)].filter(Boolean);
+    check && h("p", { class: "hint" }, `What you knew by ${at(known, check.chapter)} was written down in one go, so earlier points show less than you knew.`),
+    known.now && known.unit === "chapter" && h("button", { class: "text", onclick: () => toDesktop(id) }, "Send to the desktop app")].filter(Boolean);
 }
 
 // One record. Tapping it opens its details. `named` says who it is about, away from that entry's own page.
@@ -121,6 +130,8 @@ function entryPage(id, known, entryId) {
   const about = gist(entry), facts = entry.facts.filter((a) => a !== about), theories = of((a) => a.basis === "theory" && current(a)), ties = of((a) => a.kind === "relationship" && current(a) && a.basis !== "theory" && a.object !== a.subject);
   const reveals = of((a) => a.kind === "identity" && current(a) && a.basis !== "theory"), past = of((a) => !current(a)), notes = view.notes.filter((n) => n.entry === entry.id);
   const names = of((a) => a.kind === "name" && a.value !== entry.name && current(a));
+  const talk = known.discussions.filter((d) => d.entry_id !== null && findEntry(view, d.entry_id) === entry).reverse().slice(0, 5), twins = view.duplicates.filter((d) => findEntry(view, d.entry_id) === entry && d.merge);
+  const met = entry.own && known.now && entry.history.find((a) => a.own && a.kind === "name" && a.predicate === "primary" && a.subject_id === entry.id);
   const others = [...new Set(ties.map((a) => (a.subject === entry.id ? a.object : a.subject)))];
   return [
     h("div", {}, h("h1", {}, entry.name), h("p", { class: "hint" }, `${ENTRY_KINDS[entry.kind][0]}${entry.kind === "mystery" ? (entry.resolved ? ", answered" : ", open") : ""}. First met: ${at(known, entry.introduced_in)}`),
@@ -129,7 +140,16 @@ function entryPage(id, known, entryId) {
     ties.length > 0 && section("Connections", lines(ties), h("div", { class: "links" }, others.map((o) => entryLink(id, view, o)))),
     theories.length > 0 && section("Theories", lines(theories)),
     notes.length > 0 && section("Your notes", h("ul", { class: "log" }, notes.map((n) => h("li", {}, h("span", { class: "words" }, n.body), h("span", { class: "hint" }, at(known, n.chapter)))))),
-    h("button", { class: "wide", onclick: () => recordSheet(id, known, entry) }, "Record something"),
+    h("div", { class: "pair" }, h("button", { onclick: () => recordSheet(id, known, entry) }, "Record"), h("button", { onclick: () => askSheet(id, known, { topic: topicFor(entry), entry }) }, "Discuss")),
+    talk.length > 0 && section("Discussions", h("ul", { class: "rows" }, talk.map((d) => h("li", {}, h("a", { href: talkLink(id, d.id) }, h("span", {}, h("strong", {}, d.question || d.body), h("small", {}, at(known, d.at)))))))),
     (past.length > 0 || names.length > 0) && h("details", {}, h("summary", {}, "Names and earlier records"), lines([...names, ...past.filter((a) => !names.includes(a))])),
+    twins.map((d) => h("div", { class: "status-row" }, h("span", {}, `${d.name || "A duplicate"} was merged into this`), h("button", { onclick: () => attempt(async () => toast("Separated.", "Undo", await forget(id, d.merge))) }, "Separate"))),
+    known.now && h("div", { class: "pair" }, met && h("button", { onclick: () => editSheet(id, known, met) }, "Name and first meeting"), view.entries.length > 1 && h("button", { onclick: () => mergeSheet(id, known, entry) }, "Merge a duplicate")),
     entry.own && h("button", { class: "danger", onclick: () => knowledgeSheet.remove(id, entry.id, () => { location.hash = codexLink(id); }) }, "Delete this entry")];
 }
+
+const toDesktop = (id) => attempt(async () => {
+  const name = state.titles.get(id).title.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60);
+  fileSheet("Send to the desktop app", await forDesktop(id), `${name}.codex.json`, ["One file with this story and what you recorded here, for the desktop app. It adds the story as a new one and changes nothing there. Your journal goes along as notes. Discussions, reading days, ratings and undecided suggestions stay here.",
+    "The file holds everything recorded, also past your progress. It is not encrypted. Half chapters are rounded up, since the desktop counts whole ones."]);
+});

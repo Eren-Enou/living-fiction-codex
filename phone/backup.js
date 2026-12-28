@@ -3,9 +3,13 @@
 import { ENTRY_KINDS, BASES, MODES } from "./knowledge.js";
 import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, fold, isPosition, webLink } from "./model.js";
 import { Damaged, checkAdded, checkWorld } from "./worldfile.js";
+import { MAX_RECORDS, clean } from "./extraction.js";
+import { STATES } from "./review.js";
+import { TOPICS } from "./talk.js";
+import { holds } from "./transfer.js";
 
-export const FORMAT = "codex-phone", VERSION = 2;  // 2 added `knowledge`, and `source` in a world. 1 is still read.
-export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge"];
+export const FORMAT = "codex-phone", VERSION = 3;  // 2 added `knowledge`, and `source` in a world. 3 added `discussions` and `batches`. Older ones are still read.
+export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge", "discussions", "batches"];
 
 export const exportDocument = (records, now) => ({
   format: FORMAT, version: VERSION, exportedAt: now.toISOString(),
@@ -20,8 +24,9 @@ export function readFile(text) {
     try { return { world: checkWorld(file) }; } catch (problem) { return damaged(problem); }
   }
   if (file?.format !== FORMAT) throw new Error("This is not a Codex file.");
-  if (![1, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
+  if (![1, 2, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
   if (file.version === 1) file.knowledge = [];
+  if (file.version < 3) file.discussions = file.batches = [];
   const out = {};
   for (const store of STORES) {
     if (!Array.isArray(file[store])) damaged(`its ${store} are missing`);
@@ -82,12 +87,28 @@ const CLEAN = {
     return { id: r.id, titleId, source: text(r, "source", 500) || titleId, document: checkWorld(r.document), updatedAt: time(r, "updatedAt") };
   },
   knowledge: (r) => {
-    const base = { id: name(r, "id"), titleId: name(r, "titleId"), type: pick(r, "type", { entity: 1, assertion: 1 }), unit: pick(r, "unit", UNITS), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
+    const base = { id: name(r, "id"), titleId: name(r, "titleId"), type: pick(r, "type", { entity: 1, assertion: 1, merge: 1 }), unit: pick(r, "unit", UNITS), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
     if (base.type === "entity") return { ...base, kind: pick(r, "kind", ENTRY_KINDS), introduced_in: point(r, "introduced_in") };
+    if (base.type === "merge") return { ...base, gone_id: reference(r, "gone_id"), kept_id: reference(r, "kept_id") };
     need(Array.isArray(r.links), "links");
     return { ...base, kind: pick(r, "kind", { name: 1, fact: 1, relationship: 1, identity: 1 }), subject_id: reference(r, "subject_id"), object_id: reference(r, "object_id", true),
       predicate: text(r, "predicate", 500), value: text(r, "value"), known_from: point(r, "known_from"), basis: pick(r, "basis", BASES),
-      links: r.links.map((l) => ({ target_id: reference(object(l), "target_id"), mode: pick(l, "mode", MODES) })) };
+      links: r.links.map((l) => ({ target_id: reference(object(l), "target_id"), mode: pick(l, "mode", MODES) })),
+      ...(r.origin === "ai" && { origin: "ai", checked: flag(r, "checked"), source_note: text(r, "source_note", 4000) }) };
+  },
+  discussions: (r) => ({ id: name(r, "id"), titleId: name(r, "titleId"), unit: pick(r, "unit", UNITS), at: point(r, "at"), kind: pick(r, "kind", { exchange: 1, reflection: 1 }), topic: pick(r, "topic", TOPICS), question: text(r, "question"), body: text(r, "body"),
+    entry_id: reference(r, "entry_id", true), parent: r.parent == null ? null : name(r, "parent"), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") }),
+  batches: (r) => {
+    const at = point(r, "at"), handles = object(r.handles), keys = new Set();
+    const numbers = (k) => { need(Array.isArray(handles[k]) && handles[k].every((h) => Array.isArray(h) && h.length === 2 && Number.isSafeInteger(h[0]) && h[0] > 0 && typeof h[1] === "string" && h[1] && h[1].length <= 500), "handles"); return handles[k].map(([n, id]) => [n, id]); };
+    need(Array.isArray(r.items) && r.items.length <= MAX_RECORDS, "items");
+    return { id: name(r, "id"), titleId: name(r, "titleId"), unit: pick(r, "unit", UNITS), at, material: text(r, "material"), fingerprint: text(r, "fingerprint", 100), handles: { entries: numbers("entries"), records: numbers("records") },
+      items: r.items.map((i) => {
+        const key = name(object(i), "key"), kind = pick(i, "kind", { entity: 1, name: 1, fact: 1, relationship: 1, identity: 1 }), state = pick(i, "state", STATES), made = reference(i, "made", true);
+        need(!keys.has(key) && (state === "accepted") === (made !== null) && Array.isArray(i.also), "a suggestion");
+        keys.add(key);
+        return { key, kind, data: clean(kind, i.data, at), state, made, also: i.also.map((id) => { need(typeof id === "string" && id && id.length <= 500, "also"); return id; }) };
+      }), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
   },
 };
 
@@ -140,7 +161,7 @@ export function planWorld(current, world, now, choice = {}) {
   const holder = current.worlds.find((w) => w.source === source || w.titleId === source)?.titleId ?? source;
   let title = current.titles.find((t) => t.id === holder);
   if (!title) {
-    const free = (t) => fold(t.title) === fold(world.fiction.title.trim()) && t.unit === "chapter" && !ofTitle(current.worlds, t.id).length && ofTitle(current.knowledge, t.id).every((r) => r.unit === "chapter");
+    const free = (t) => fold(t.title) === fold(world.fiction.title.trim()) && t.unit === "chapter" && !ofTitle(current.worlds, t.id).length && ["knowledge", "discussions", "batches"].every((s) => ofTitle(current[s], t.id).every((r) => r.unit === "chapter"));
     const alike = current.titles.find(free);
     if (alike) questions.join = true;
     if (alike && choice.join !== false) title = alike;
@@ -170,9 +191,10 @@ export function planWorld(current, world, now, choice = {}) {
   if (edited) notes.push("Notes you changed on this phone stay as they are.");
 
   const held = ofTitle(current.worlds, title.id)[0], added = ofTitle(current.knowledge, title.id);
-  if (!held) puts.worlds.push(record);
+  if (!held) { if (holds(world, added)) notes.push("This file already holds what you recorded on this phone, so its story records were not added."); else puts.worlds.push(record); }
   else if (JSON.stringify(held.document) !== JSON.stringify(world)) {
-    if (!anchored(added, held.document, world)) notes.push("What you recorded on this phone belongs to story records that this file does not have. The story records here were kept.");
+    if (holds(world, added)) notes.push("This file already holds what you recorded on this phone, so adding it here would double it. The story records here were kept.");
+    else if (!anchored(added, held.document, world)) notes.push("What you recorded on this phone belongs to story records that this file does not have. The story records here were kept.");
     else {
       if (loses(held.document, world)) questions.records = true;
       if (choice.records ? choice.records === "file" : !questions.records) puts.worlds.push(record);
@@ -196,7 +218,7 @@ function anchored(added, old, next) {
     const a = get(old, "assertions", id), b = get(next, "assertions", id);
     return Boolean(a && b && a.kind === b.kind && (a.value === b.value || a.known_from === b.known_from) && sameEntity(a.subject_id));
   };
-  return added.filter((r) => r.type === "assertion").every((r) => [r.subject_id, r.object_id].filter(Number.isInteger).every(sameEntity)
+  return added.filter((r) => r.type === "merge").every((r) => [r.gone_id, r.kept_id].filter(Number.isInteger).every(sameEntity)) && added.filter((r) => r.type === "assertion").every((r) => [r.subject_id, r.object_id].filter(Number.isInteger).every(sameEntity)
     && r.links.map((l) => l.target_id).filter(Number.isInteger).every(sameRecord));
 }
 
@@ -227,7 +249,7 @@ export function merge(current, incoming) {
     }
   }
   for (const store of STORES) for (const r of incoming[store]) {
-    const does = kept.has(r.titleId) && ["worlds", "knowledge"].includes(store) ? "kept" : verdicts.get(r);
+    const does = kept.has(r.titleId) && ["worlds", "knowledge", "batches"].includes(store) ? "kept" : verdicts.get(r);
     if (does !== "kept") puts[store].push(r);
     counts[store][does]++;
   }

@@ -47,7 +47,9 @@ export async function attempt(work) {
 
 // A panel that rises from the bottom. `content(close)` returns its elements. `keep()` says whether to stay open on a stray tap.
 export function sheet(title, content, keep = () => false) {
-  const close = () => { dialog.close(); };
+  // Done at once: a page that is not being drawn, as when the reader switches apps, gets its close event late.
+  const tidy = () => { if (!dialog.isConnected) return; view?.removeEventListener("resize", lift); if (dialog.querySelector("#toast")) document.body.append(document.getElementById("toast")); dialog.remove(); document.documentElement.classList.toggle("held", !!document.querySelector("dialog[open]")); };
+  const close = () => { dialog.close(); tidy(); };
   // The iOS keyboard covers the page instead of shrinking it, so the panel moves up by its height.
   const view = window.visualViewport;
   const lift = () => {
@@ -56,7 +58,7 @@ export function sheet(title, content, keep = () => false) {
     dialog.style.maxHeight = keyboard > 60 ? `${view.height - 12}px` : "";
   };
   const dialog = h("dialog", { class: "sheet", "aria-labelledby": "sheet-title",
-    onclick: (e) => { if (e.target === dialog && !keep()) close(); }, onclose: () => { view?.removeEventListener("resize", lift); if (dialog.querySelector("#toast")) document.body.append(document.getElementById("toast")); dialog.remove(); document.documentElement.classList.remove("held"); } },
+    onclick: (e) => { if (e.target === dialog && !keep()) close(); }, onclose: tidy },
   h("div", { class: "sheet-body" }, h("header", {}, h("h2", { id: "sheet-title", tabindex: "-1" }, title), h("button", { class: "round", type: "button", "aria-label": "Close", onclick: close }, icon("close"))), content(close)));
   document.body.append(dialog);
   view?.addEventListener("resize", lift);
@@ -90,6 +92,14 @@ export function form(submit, save, ...content) {
     button.disabled = true;
     try { await save(); } catch (problem) { error.textContent = problem.message; } finally { button.disabled = false; }
   } }, content, error, button);
+}
+
+// Text about a story belongs to the point it was written at, so it is not offered while looking further back.
+// Gives { value, keep(value) }. `progress` dates a draft from before drafts had a point.
+export function draftAt(key, at, progress) {
+  const all = () => { const found = drafts.get(key); return Array.isArray(found) ? found : found ? [{ at: progress, value: found }] : []; };
+  const mine = all().filter((d) => d.at <= at).sort((a, b) => b.at - a.at)[0];
+  return { value: mine?.value ?? null, keep(value) { const rest = all().filter((d) => d.at !== mine?.at && d.at !== at); if (value) rest.push({ at, value }); drafts.set(key, rest.length ? rest : null); } };
 }
 
 // Text being written, kept if iOS closes the app.

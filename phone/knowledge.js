@@ -17,15 +17,22 @@ export function gather(document, added, journal = () => undefined) {
   const t = document?.tables ?? {}, list = (name) => t[name] ?? [];
   const byAge = [...added].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1));
   const mine = byAge.filter((r) => r.type === "assertion"), byId = (a, b) => a.id - b.id;
+  // Entries the reader merged on the phone, on top of the desktop's. The records themselves stay as they are.
+  const into = new Map(list("entities").filter((e) => (e.same_as ?? null) !== null).map((e) => [e.id, e.same_as])), merges = new Map();
+  const end = (id) => { while (into.has(id)) id = into.get(id); return id; };
+  for (const m of byAge) if (m.type === "merge" && end(m.gone_id) !== end(m.kept_id)) { merges.set(m.gone_id, m.id); into.set(end(m.gone_id), end(m.kept_id)); }
+  const sameAs = (id) => (end(id) === id ? null : end(id));
   return {
+    merges,
     chapters: list("chapters").map(({ number, title = "" }) => ({ number, title })).sort((a, b) => a.number - b.number),
-    entities: [...list("entities").map((e) => ({ id: e.id, kind: e.kind, introduced_in: e.introduced_in, same_as: e.same_as ?? null })).sort(byId),
-      ...byAge.filter((r) => r.type === "entity").map((e) => ({ id: e.id, kind: e.kind, introduced_in: e.introduced_in, same_as: null, own: true }))],
+    entities: [...list("entities").map((e) => ({ id: e.id, kind: e.kind, introduced_in: e.introduced_in, same_as: sameAs(e.id) })).sort(byId),
+      ...byAge.filter((r) => r.type === "entity").map((e) => ({ id: e.id, kind: e.kind, introduced_in: e.introduced_in, same_as: sameAs(e.id), own: true }))],
     // In the order they were written down, which decides between records of the same chapter.
     assertions: [...list("assertions").map((a) => ({ id: a.id, kind: a.kind, subject_id: a.subject_id, predicate: a.predicate ?? "", value: a.value ?? "", object_id: a.object_id ?? null,
       known_from: a.known_from, basis: a.basis ?? "narrative", status: a.status ?? "unverified", source_note: a.source_note ?? "" })).sort(byId),
     ...mine.map((a) => ({ id: a.id, kind: a.kind, subject_id: a.subject_id, predicate: a.predicate, value: a.value, object_id: a.object_id, known_from: a.known_from, basis: a.basis,
-      status: a.basis === "narrative" ? "verified" : "unverified", source_note: "", own: true }))],
+      // What an assistant suggested stays unverified until the reader says they checked it.
+      status: a.basis === "narrative" && (a.origin !== "ai" || a.checked) ? "verified" : "unverified", source_note: a.source_note ?? "", own: true, ai: a.origin === "ai" }))],
     links: [...list("assertion_links"), ...mine.flatMap((a) => a.links.map((l) => ({ source_id: a.id, ...l })))],
     notes: list("notes").map((n) => { const copy = journal(n.id); return copy === undefined ? n : copy && { ...n, ...copy }; }).filter(Boolean)
       .map((n) => ({ id: n.id, entity_id: n.entity_id ?? null, chapter: n.chapter, body: n.body })).sort((a, b) => a.chapter - b.chapter || a.id - b.id),
@@ -54,7 +61,8 @@ function gate(records, at) {
   const seen = new Set(assertions.map((a) => a.id));
   return {
     entities: records.entities.filter((e) => e.same_as === null && met.has(e.id)).map((e) => ({ ...e, introduced_in: met.get(e.id) })),
-    duplicates: records.entities.filter((e) => e.same_as !== null && reached(e.introduced_in) && met.has(e.same_as)).map((e) => ({ id: e.id, entry_id: e.same_as })),
+    duplicates: records.entities.filter((e) => e.same_as !== null && reached(e.introduced_in) && met.has(e.same_as)).map((e) => ({ id: e.id, entry_id: e.same_as, merge: records.merges.get(e.id),
+      name: records.assertions.filter((a) => a.kind === "name" && a.subject_id === e.id && reached(a.known_from)).at(-1)?.value ?? "" })),
     assertions,
     links: records.links.filter((l) => seen.has(l.source_id) && seen.has(l.target_id)),
     chapters: records.chapters.filter((c) => reached(c.number)).map((c) => ({ ...c })),
@@ -282,6 +290,45 @@ export function withdraw(added, id) {
       throw new Error("An entry needs its first name. Delete the entry instead.");
     }
   }
-  if (record.type === "entity") for (const r of added) if (r.type === "assertion" && (r.subject_id === id || r.object_id === id)) gone.add(r.id);
+  if (record.type === "entity") for (const r of added) if ([r.subject_id, r.object_id, r.gone_id, r.kept_id].includes(id)) gone.add(r.id);
   return { removed: added.filter((r) => gone.has(r.id)), changed: added.filter((r) => !gone.has(r.id) && r.links?.some((l) => gone.has(l.target_id))) };
+}
+
+// Correcting what was written down on the phone.
+
+// Moves a record, or with an entry's id the meeting itself, to another point. Returns the changed records.
+// `view` is what the reader knows now, so nothing said here can come from further ahead.
+export function redate(added, view, id, at, progress, now) {
+  if (at === null || !(at >= 0 && at <= progress)) throw new Error("Choose a point you have already read to.");
+  const record = added.find((r) => r.id === id), stamp = now.toISOString(), changed = new Map(), move = (r, fields) => changed.set(r.id, { ...r, ...fields, updatedAt: stamp });
+  const first = record.type === "assertion" && record.kind === "name" && record.predicate === "primary" && added.find((r) => r.id === record.subject_id && r.introduced_in === record.known_from);
+  const entity = record.type === "entity" ? record : first;
+  if (entity) {
+    // What was learned at the meeting moves with it, and nothing can be known before it.
+    move(entity, { introduced_in: at });
+    for (const r of added) if (r.type === "assertion" && [r.subject_id, r.object_id].includes(entity.id) && ((r.subject_id === entity.id && r.known_from === entity.introduced_in) || r.known_from < at)) move(r, { known_from: at });
+  } else {
+    for (const end of [record.subject_id, record.object_id].filter((i) => i !== null)) {
+      const entry = findEntry(view, end), names = entry?.history.filter((a) => a.kind === "name" && a.subject_id === end) ?? [], met = names.length ? Math.min(...names.map((a) => a.known_from)) : entry?.introduced_in;
+      if (entry && at < met) throw new Error(`You had not met ${entry.name} yet at that point. Choose a later one, or move the meeting first.`);
+    }
+    move(record, { known_from: at });
+  }
+  const date = (i) => changed.get(i)?.known_from ?? view.records.get(i)?.known_from;
+  for (const a of view.records.values()) for (const target of a.supersedes) {
+    if ((changed.has(a.id) || changed.has(target)) && date(a.id) < date(target)) throw new Error("A record cannot come before the one it replaces. Move the other one first.");
+  }
+  return [...changed.values()].filter((r) => { const old = added.find((o) => o.id === r.id); return old.known_from !== r.known_from || old.introduced_in !== r.introduced_in; });
+}
+
+// The record that says two entries are one written down twice. Unlike a reveal, it holds at every point.
+export function joining(view, goneId, keptId, { titleId, unit, newId, now }) {
+  const gone = findEntry(view, goneId), kept = findEntry(view, keptId), stamp = now.toISOString();
+  if (!gone || !kept) throw new Error("Choose something you have already met.");
+  if (gone === kept) throw new Error("Those are already the same entry.");
+  const ids = (e) => [e.id, ...e.merged_ids], between = (a) => a.kind === "identity" && ((a.subject === gone.id && a.object === kept.id) || (a.subject === kept.id && a.object === gone.id));
+  if ([...view.records.values()].some(between) || ids(gone).some((i) => ids(kept).includes(i))) {
+    throw new Error("You recorded that these two turn out to be the same. Merging would show that from the start. Delete that record first if it was a mistake.");
+  }
+  return { id: newId(), type: "merge", titleId, unit, gone_id: gone.id, kept_id: kept.id, createdAt: stamp, updatedAt: stamp };
 }

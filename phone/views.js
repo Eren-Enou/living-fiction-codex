@@ -6,6 +6,7 @@ import { entrySheet, moved, progressSheet, titleSheet } from "./sheets.js";
 import { attempt, chips, h, icon, options, toast } from "./ui.js";
 import { importFile, reminders } from "./settings.js";
 import { codexLink, leaveCodex, recordFrom } from "./codexviews.js";
+import { talkLink } from "./talksheets.js";
 
 const hue = (id) => { let n = 2166136261; for (const c of id) n = Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0; return n % 360; };
 const page = (title) => `#/title/${encodeURIComponent(title.id)}`;
@@ -107,7 +108,7 @@ export function titleView(id) {
         : h("button", { class: "primary", "data-focus": `finish-${title.id}`, onclick: () => finishNext(title) }, `Finished ${title.unit} ${step(title)}`),
       title.link && h("a", { class: "button", href: title.link, target: "_blank", rel: "noopener noreferrer" }, "Read ↗"))),
     h("label", { class: "status-row" }, h("span", {}, "Status"), h("select", { onchange: (e) => attempt(async () => { const undo = await changeStatus(title, e.target.value); toast(STATUS[e.target.value], "Undo", undo); }) }, options(STATUS, title.status))),
-    h("div", { class: "pair" }, h("a", { class: "button", href: codexLink(id) }, "Codex"), h("button", { onclick: () => recordFrom(id) }, "Record")),
+    h("div", { class: "pair three" }, h("a", { class: "button", href: codexLink(id) }, "Codex"), h("a", { class: "button", href: talkLink(id) }, "Discuss"), h("button", { onclick: () => recordFrom(id) }, "Record")),
     h("section", {}, h("header", {}, h("h2", {}, "Journal"), h("button", { class: "text", onclick: () => entrySheet({ titleId: id }) }, "Write")),
       entries.length ? h("ul", { class: "entries" }, entries.map((e) => entryCard(e, false))) : h("p", { class: "none" }, "Nothing written yet.")),
     h("section", {}, h("h2", {}, "History"), past.length ? log : h("p", { class: "none" }, "Reading you record will be listed here."))] };

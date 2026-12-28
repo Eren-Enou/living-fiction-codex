@@ -43,11 +43,13 @@ def marked(document):
 
 @unittest.skipUnless(NODE, "node is not installed")
 class PhoneCodex(WorldCase):
+    script = SCRIPT
+
     def node(self, mode, data):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "data.json"
             file.write_text(json.dumps(data), encoding="utf-8")
-            run = subprocess.run([NODE, str(SCRIPT), mode, str(file)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+            run = subprocess.run([NODE, str(self.script), mode, str(file)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(run.returncode, 0, (run.stdout + run.stderr)[-3000:])
         return json.loads(run.stdout)
 

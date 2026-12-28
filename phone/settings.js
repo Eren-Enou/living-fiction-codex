@@ -21,10 +21,15 @@ export function reminders() {
 // iOS opens the share sheet only straight after a tap, so the file is made first and shared with a second tap.
 export const exportData = () => attempt(async () => {
   const all = await exportAll(), name = `codex-${all.exportedAt.slice(0, 10)}.json`;
-  const file = new File([JSON.stringify(all)], name, { type: "application/json" });
+  const file = JSON.stringify(all);
   const parts = Object.entries({ titles: all.titles.length, sessions: all.sessions.length, journal: journal().length }).map(([s, n]) => `${n} ${WORDS[s][n === 1 ? 0 : 1]}`);
-  sheet("Export", (close) => {
-    const done = async () => { await exported(); close(); toast("Exported."); };
+  fileSheet("Export", file, name, [`One file with everything: ${parts.join(", ")}, your story records and discussions. It is not encrypted, so keep it somewhere private, such as iCloud Drive.`], exported);
+});
+
+export function fileSheet(heading, content, name, words, after = async () => {}) {
+  const file = new File([content], name, { type: "application/json" });
+  sheet(heading, (close) => {
+    const done = async () => { await after(); close(); toast("Exported."); };
     const save = () => {
       const url = URL.createObjectURL(file);
       h("a", { href: url, download: name }).click();
@@ -33,14 +38,14 @@ export const exportData = () => attempt(async () => {
     // The browser does not say whether the file was kept, so the reader does.
     const kept = h("button", { class: "wide", hidden: true, onclick: () => attempt(done) }, "I have the file");
     const share = navigator.canShare?.({ files: [file] });
-    return h("div", { class: "stack" }, h("p", {}, `One file with everything: ${parts.join(", ")}, and your story records. It is not encrypted, so keep it somewhere private, such as iCloud Drive.`),
+    return h("div", { class: "stack" }, words.map((w) => h("p", {}, w)),
       share && h("button", { class: "primary wide", onclick: async () => {
         try { await navigator.share({ files: [file] }); await done(); } catch (problem) { if (problem.name !== "AbortError") toast("Sharing did not work. Try Save as a file."); }
       } }, "Share or save to Files"),
       h("button", { class: share ? "wide" : "primary wide", onclick: () => { save(); kept.hidden = false; } }, "Save as a file"), kept);
   });
-});
-const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["desktop story", "desktop stories"], knowledge: ["story record", "story records"] };
+}
+const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["desktop story", "desktop stories"], knowledge: ["story record", "story records"], discussions: ["discussion", "discussions"], batches: ["list of suggestions", "lists of suggestions"] };
 export function importFile() {
   const input = h("input", { type: "file", accept: ".json,application/json", onchange: () => attempt(async () => {
     const [file] = input.files;
