@@ -1,52 +1,46 @@
 # iPhone acceptance checklist
 
-Automated tests run in Edge or Chrome. These things need a real iPhone, and take about twenty minutes. Use
-iOS 17 or later. Address: <https://eren-enou.github.io/living-fiction-codex/>
+For version 1.0.0. These things need a real iPhone with iOS 17 or later, and take about fifteen minutes.
+Address: <https://eren-enou.github.io/living-fiction-codex/>
 
 **If you already use the app, export first** (Settings, Export).
 
-## Install
+## Install or update
 
-- [ ] Safari, Share, *Add to Home Screen*. The icon is a book on teal, and the app opens without Safari's bars.
+- [ ] New: Safari, Share, *Add to Home Screen*. It opens without Safari's bars, and Settings says *Installed*.
+- [ ] Already installed: opening it with a connection offers *Update*. Afterwards everything is still there, and Settings says 1.0.0.
 - [ ] Nothing is hidden by the notch, the Dynamic Island or the home indicator.
-- [ ] Settings says *Installed*, and shows a version.
 
-## Update, if it was installed before
+## A day of reading
 
-- [ ] Opening it with a connection offers *Update*. After tapping it, titles, progress, journal and codex are all there.
+- [ ] Add a story you are in the middle of, with its chapter and link. History shows nothing for today.
+- [ ] *Read* opens the link. Coming back, the app is where you left it.
+- [ ] Tap *Finished chapter* three times quickly. Three chapters count. *Undo* takes back one.
+- [ ] *Write* a note. The keyboard covers neither the text nor *Save*.
+- [ ] All of this works with one hand.
 
-## Offline and storage
+## With your assistant
 
-- [ ] Close the app, turn on airplane mode, open it. Library, a codex and its search all work.
-- [ ] Record a chapter, swipe the app away, open it again. The chapter is still recorded.
-- [ ] Restart the phone and check once more. Look again after a week without opening it.
+- [ ] *Discuss*, choose a topic, *Copy*, paste it into your assistant. Swipe the codex app away meanwhile. Opened again, it shows the
+      question that waits.
+- [ ] Copy the answer, tap *Paste the answer*. iOS asks to allow it, then it is saved. If you refuse, a box opens instead.
+- [ ] *Find things to record*: a short summary, copy, paste back. Add one suggestion, reject one.
+- [ ] Does the assistant keep to your chapter? Note which one it was.
 
-## Story codex
+## Safety
 
-- [ ] Export a story on the desktop (*Manage*, *Export*), get the file to the phone, and import it in Settings.
-- [ ] Open the title, then *Codex*. It starts at *Now*, at your own chapter.
-- [ ] Step back with ‹ to a chapter before a twist you know. Search for the twist: nothing is found.
-- [ ] *Record*: add a fact with the keyboard open. The panel stays above the keyboard, names are suggested, and
-      *Save* can be reached.
-- [ ] Import the same file again. It says there is nothing new.
+- [ ] Airplane mode, swipe the app away, open it. Library, codex and *Recap* work.
+- [ ] Restart the phone. Everything is there. Look again after a week without opening it.
+- [ ] Export through the share sheet to Files. Import that file: everything is already here.
+- [ ] Delete a title, import the file: it asks before bringing it back.
+- [ ] The real test: with the file safe **outside the app**, delete the app, install it again, import. Compare a few stories.
 
-## Discussing
+## Comfort
 
-- [ ] *Discuss*, a topic, *Copy*. iOS copies without an error. Paste into ChatGPT, Claude or another assistant.
-- [ ] Swipe the codex app away while in the assistant. Open it again: it shows the question that waits.
-- [ ] *Paste*. iOS asks once to allow it. If it is refused, holding the box and choosing *Paste* works.
-- [ ] Open *Read or change the text* and type in it. The keyboard does not cover the line, and *Copy* can be reached.
-- [ ] Step back a chapter. The discussion is gone. At *Now* it is back.
-- [ ] *Find things to record*: summarise a chapter, copy, paste the assistant's answer back. Add one, edit one, reject one.
-- [ ] Judge the answers: does your assistant keep to your position, and is its JSON accepted? Note which assistant.
-- [ ] Do it in airplane mode up to *Copy*.
-- [ ] *Send to the desktop app*, open the file on the desktop, and compare one entry.
-
-## Files and touch
-
-- [ ] Export through the share sheet to Files, then import that file. It says everything is already here.
-- [ ] Add a cover from Photos.
-- [ ] Tapping a field does not zoom the page. Quick taps on *Finished chapter* each count once.
-- [ ] Switch iOS between light and dark. The app and the status bar follow.
+- [ ] Tapping a field does not zoom the page.
+- [ ] Light and dark follow iOS. The status bar can be read in both.
+- [ ] Set a larger text size in iOS (Settings, Display). The app follows when it is opened again.
+- [ ] VoiceOver reads the buttons on the Reading screen sensibly.
+- [ ] Swiping back from the left edge goes to the screen before.
 
 Report what fails with the iOS version, the app version from Settings, and a screenshot without spoilers.

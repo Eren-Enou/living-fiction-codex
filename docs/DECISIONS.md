@@ -162,6 +162,20 @@ the reader accepts, and that starts out unverified.
 The desktop rewrites references and relies on a backup. On the phone a record says that two entries are one, and the
 view applies it. Nothing is lost, and removing it separates them.
 
+## 29. Deletions leave a mark, and never act on another copy
+
+Without a mark, an older file silently undoes a deletion. Letting marks delete things elsewhere would be sync, and a wrong
+one would destroy records. So a mark only makes an import ask.
+
+## 30. The demo is a title with a fixed id
+
+A separate store would need every screen twice. One id, filtered where totals and files are made, is small enough to test.
+
+## 31. WebKit is tested on GitHub's Macs
+
+WebKit cannot be tested faithfully on Windows without downloading a separate build. Safari's own driver needs no dependency, and also drives the
+iPhone Simulator. It is still not a phone.
+
 ## Open questions
 
 - **Ordering within a chapter.** Entry order is used. Sub-chapter positions are not modelled.

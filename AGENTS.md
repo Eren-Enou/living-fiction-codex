@@ -47,6 +47,7 @@ Every fiction is an independent world, and every chapter advances the reader's k
 uv run python -m unittest
 uv run python -m codex --db data/dev.db
 uv run python -m benchmarks
+uv run python tools/make_demo.py     # after any change to codex/sources/demo.py
 uv run python tools/stamp_phone.py   # after any change in phone/
 ```
 
@@ -56,6 +57,7 @@ uv run python tools/stamp_phone.py   # after any change in phone/
 - Change the schema by appending a script to `MIGRATIONS` in `codex/db.py`. Do not edit a released one.
 - Build DOM with `h()` from `dom.js`; never use `innerHTML`.
 - Flask is the only runtime dependency. Record the reason in `docs/DECISIONS.md` before adding another.
+- A phone release raises `VERSION` in `phone/about.js` and adds to `CHANGELOG.md`.
 - After changing a safeguard, break it on purpose and check that a test fails.
 
 ## Keeping GitHub current

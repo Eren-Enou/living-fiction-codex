@@ -57,3 +57,26 @@ far more than it shows, or includes chapter text it should not.
 Time is mostly rebuilding the projection, about 100 ms per 10,000 records, growing linearly. At
 50,000 records, expect half a second per screen. The first remedy would be to compute one entry without
 projecting the rest; a cache would come after that, since it can go stale.
+
+## The phone app
+
+300 titles, 20,000 sittings, 5,000 journal entries, 2,000 discussions, and one story of 10,000 records. Measured in headless
+Edge on a desktop computer, as it is and with its processor slowed four times. **Not measured on an iPhone.**
+
+| | ms | ms, slowed |
+|---|---|---|
+| Open the app | 330 | 631 |
+| Finish a chapter | 59 | 145 |
+| Library | 43 | 242 |
+| Journal | 34 | 188 |
+| History | 89 | 461 |
+| Title with a large codex | 30 | 99 |
+| Codex, first time | 128 | 581 |
+| One chapter back | 29 | 163 |
+| Discussions | 27 | 86 |
+| Panel for asking | 42 | 224 |
+| Export and check (18 MB) | 540 | 1761 |
+| Compare a file | 594 | 1978 |
+| Restore everything | 2072 | 4968 |
+
+To repeat it: `uv run python -m tests.test_phone_scale`. Startup reads all sittings and entries, so it grows with them.

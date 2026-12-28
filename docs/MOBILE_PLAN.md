@@ -69,6 +69,8 @@ no build step. It shares conventions with the desktop app but no code, since it 
 | Knowledge | An entry, record or merge written on the phone, which may point at a desktop record |
 | Discussion | A question with its answer, or a reflection, with topic and position |
 | Batch | A request for suggestions, its summary, and what was decided on each |
+| Kept question | A question to ask again, for every story |
+| Deletion | What was deleted and when, without its content |
 
 A **position** has an optional volume, chapter and page, and allows 10.5. A title counts one of them. Its
 length is *the latest released* while it is ongoing, and *the total* once finished, so "caught up" is a normal
@@ -84,6 +86,7 @@ state and a serial never looks like an incomplete book.
 3. **AI companion**
    - *3A* (done, awaiting the checklist): text for any assistant by copy and paste, limited to the recorded position; saved
      discussions; suggestions for the codex that the reader decides on.
+   - *3B* (done, awaiting the checklist): daily use, first use, recovery, release 1.0.0.
    - *Later, perhaps*: an assistant inside the app. Which provider, what it costs and what text leaves the phone each
      need a decision first.
 4. **Recommendations** from ratings, reviews and history, explained by what they are based on.

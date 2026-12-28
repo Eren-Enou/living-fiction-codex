@@ -20,6 +20,9 @@ phone. No code in it sends data anywhere, and its content security policy limits
 | `talkviews.js`, `talksheets.js` | Discussing, copying and pasting, deciding on suggestions |
 | `db.js` | Atomic writes to IndexedDB |
 | `store.js` | Records in memory, changed only after storage confirms |
+| `recap.js` | *Where was I?*, and discussing the last chapter |
+| `guide.js`, `demo.js`, `demo-story.js` | The guide and the demo story. `demo-story.js` is written by `tools/make_demo.py` |
+| `about.js` | The version, and what is new in it |
 | `ui.js`, `sheets.js`, `views.js`, `settings.js` | Elements, panels, screens |
 | `app.js` | Start, navigation, updates |
 | `sw.js` | Keeps the program for offline use. Never sees reading data |
@@ -43,6 +46,19 @@ it at every chapter.
 - Notes from a desktop file that belong to later chapters stay out of the journal until the reader gets there. What was
   written on the phone is never hidden from its writer in the journal.
 - A story counts in one unit. Desktop stories count chapters. One started on the phone uses what its title counts.
+
+## The Reading screen
+
+It answers "what do I read next, and where was I?" The story read last leads: its link, its place, one tap for the next chapter,
+the last note, *Write*, *Discuss* and *Recap*. Below it, at most two answers or suggestions that wait, then other stories.
+It shows no totals. A waiting item belongs to the point it was made at, so moving back takes it away.
+
+*Recap* answers from the reader's own records, offline. Asking an assistant is one tap further.
+
+## The demo story
+
+Made up for this project, and optional. It has the fixed id `demo`, and is left out of history, journal, totals, the
+export reminder and exported files. A real story of the same name is never joined to it.
 
 ## Writing things down
 
@@ -81,7 +97,11 @@ answer back.
 2. The panel lists what goes along: people and facts, developments, mysteries, theories. Each can be left out. **Journal
    entries and earlier discussions are listed but never included until chosen.** The whole text can be read and changed.
 3. *Copy*. The question is saved as waiting, and the app returns to it if iOS closes it meanwhile (for three hours).
-4. *Paste the answer*. Thoughts can be added, and a follow-up takes the discussion along.
+4. *Paste the answer* saves what was copied, with *Undo*. If iOS refuses, a box opens to paste into. Copying the app's own
+   text back by mistake is noticed.
+5. A follow-up in the *same chat* copies only the new question. For a *new chat* the discussion goes along.
+
+*Keep this question* offers it again in every story.
 
 **What this cannot do.** An assistant may know the story already. The text tells it not to go past the reader's position, but
 nothing can enforce that, and the panel says so. The app only guarantees that *its text* holds nothing later. Answers
@@ -99,6 +119,7 @@ can be taken back. See [differences from the desktop](EXTRACTION.md#on-the-phone
 - **Run `python tools/stamp_phone.py` after changing anything in `phone/`.** It writes each file's hash and a
   version into `sw.js`. Without it, installed copies never update. A copy fetched halfway through publishing does not
   match its hash and is tried again later. A test checks the stamp.
+- A release raises `VERSION` in `about.js` and adds to `CHANGES` there and to `CHANGELOG.md`. A test compares the two.
 - Change stored data by adding a numbered step in `db.js`, never by editing an old one. Change the file format
   by raising its version and still reading the old one.
 - An imported file is untrusted: every field is checked and rebuilt. Importing never removes anything.
@@ -107,10 +128,24 @@ can be taken back. See [differences from the desktop](EXTRACTION.md#on-the-phone
 
 ## The exported file
 
-`{ "format": "codex-phone", "version": 3, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge",
-"discussions", "batches" }`. Version 1, without `knowledge`, and version 2, without the last two, are still read.
-Records are matched by `id`, and the later `updatedAt` wins. **It is not encrypted.** A deletion is not
-recorded, so importing an older file brings a deleted title back.
+`{ "format": "codex-phone", "version": 4, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge",
+"discussions", "batches", "presets", "deleted" }`. Versions 1 to 3, which lack the later lists, are still read. An older app
+refuses a version 4 file and says to update. **The file is not encrypted.** It is read back as a check before it is offered.
+
+### Importing one
+
+| The file has | What happens |
+|---|---|
+| Something new | It is added |
+| A newer version of a record | It replaces the one here. The panel counts these first |
+| An older version | It is not used, and counted |
+| Something deleted here since | It asks. Default: leave it deleted |
+| Deletions made elsewhere | They are remembered, so older files do not bring those back. They never delete anything here |
+| Story records that do not fit the ones here | The ones here stay, and the panel says so |
+
+Newer means a later `updatedAt`, so a phone with a wrong clock can win or lose unfairly. An import is one write, and *Undo* takes it back
+whole. A deletion is kept as an id and a time, without content. **Deletions made before 1.0 left no mark**, so files from
+before them still bring those things back.
 
 ### Desktop stories
 
@@ -161,8 +196,16 @@ discussion topic at every point with everything included, and walks from a summa
 `tests/test_phone_companion.py` gives the phone and the desktop the same random answers and requires the same judgement,
 and opens a file made by the phone with the desktop's own importer.
 
-`tests/phone_model.test.mjs` and `phone_companion.test.mjs` cover the pure modules. `tests/test_phone.py` uses the app in headless Edge or
+`tests/phone_model.test.mjs`, `phone_companion.test.mjs` and `phone_recovery.test.mjs` cover the pure modules, the last one
+files that disagree, are old or are damaged. `tests/test_phone.py` uses the app in headless Edge or
 Chrome, killing the browser between steps: daily use, layout at 320, 375 and 430 pixels in both themes, a
-server that refuses to answer, export and import, and an update.
+server that refuses to answer, export and import, an update, large text, a newcomer's first hour, undoing imports and
+deletions, and storage that fails in the middle of a write.
 
-**Not covered: Safari.** Use the [iPhone checklist](IPHONE_CHECKLIST.md).
+`tests/test_phone_scale.py` uses a library of 300 titles, 20,000 sittings, 5,000 entries, 2,000 discussions and a story of
+10,000 records. Times are in [PERFORMANCE.md](PERFORMANCE.md#the-phone-app).
+
+`tests/webkit.py` repeats the walks in Safari on a Mac and in Mobile Safari in the iPhone Simulator, through
+`.github/workflows/webkit.yml`.
+
+**No test covers a physical iPhone.** Use the [checklist](IPHONE_CHECKLIST.md).

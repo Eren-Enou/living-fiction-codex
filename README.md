@@ -10,7 +10,8 @@ does not show the books themselves. It remembers where you are and what you thou
 
 ## The phone app
 
-- **Reading**: what you are in the middle of. One tap records the next chapter; undo takes it back.
+- **Reading**: what you are in the middle of, with a link to go on. One tap records the next chapter; undo takes it back.
+  *Recap* reminds you where you were.
 - **Library**: reading, planned, paused, completed, dropped. Serials are *behind* or *caught up*, not unfinished.
 - **Codex**: who, what and where in each story, *as you knew it at any chapter*. Import a story from the desktop, or
   write things down on the phone in a few seconds. It never shows anything past your own progress.
@@ -19,7 +20,10 @@ does not show the books themselves. It remembers where you are and what you thou
   by one. The app contacts no assistant itself. An assistant may still know the story and spoil it.
 - **Journal**: thoughts, theories, moments and reviews, each with the place in the story where you wrote it.
 - **History**: days, totals and milestones.
-- **Settings**: theme, export and import. Your library exists only on your phone, so export now and then.
+- **Settings**: theme, export and import, a short guide, and a made-up demo story. Your library exists only on your phone, so
+  export now and then.
+
+What changed: [Changelog](CHANGELOG.md).
 
 **Install it:** open <https://eren-enou.github.io/living-fiction-codex/> in Safari on an iPhone, tap Share, then *Add to Home Screen*. That
 address serves only the program; it never receives what you enter. See [The phone app](docs/PHONE.md) for trying it on a computer and what is not yet tested.
