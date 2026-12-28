@@ -151,7 +151,7 @@ const runs = {
     log.push("progress survives a reload");
     await kept();
     // Settings promises to work without a connection only once that is true.
-    win().navigator.standalone = true; go("#/settings"); await sees("It works without a connection");
+    Object.defineProperty(win().navigator, "standalone", { configurable: true, value: true }); go("#/settings"); await sees("It works without a connection");
     go("#/"); await position(11); Object.defineProperty(win().navigator, "serviceWorker", { configurable: true, value: { controller: null } });
     go("#/settings"); await sees("Not yet ready to work without a connection"); await load();
     go("#/library"); await tap("Add a title"); await fill("Title", "A Remarkably Long Title About an Unremarkable Cartographer Whothoroughlymisunderstoodeverything"); await tap("Book"); await fill("Total pages", "300"); await fill("Last page finished", "120");
