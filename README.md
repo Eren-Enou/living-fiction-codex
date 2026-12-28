@@ -5,13 +5,15 @@ does not show the books themselves. It remembers where you are and what you thou
 
 - **The phone app** (`phone/`), the main direction: your library, progress, journal and history, made for iPhone.
   It works offline and keeps its data on the phone.
-- **The desktop codex** (`codex/`): an encyclopedia of each story, shown **as you knew it at any chapter**. It
-  will move to the phone in later phases. See the [plan](docs/MOBILE_PLAN.md).
+- **The desktop codex** (`codex/`): an encyclopedia of each story, shown **as you knew it at any chapter**. Its
+  stories open on the phone. Bulk import, extraction and review stay here. See the [plan](docs/MOBILE_PLAN.md).
 
 ## The phone app
 
 - **Reading**: what you are in the middle of. One tap records the next chapter; undo takes it back.
 - **Library**: reading, planned, paused, completed, dropped. Serials are *behind* or *caught up*, not unfinished.
+- **Codex**: who, what and where in each story, *as you knew it at any chapter*. Import a story from the desktop, or
+  write things down on the phone in a few seconds. It never shows anything past your own progress.
 - **Journal**: thoughts, theories, moments and reviews, each with the place in the story where you wrote it.
 - **History**: days, totals and milestones.
 - **Settings**: theme, export and import. Your library exists only on your phone, so export now and then.
@@ -111,7 +113,7 @@ database in which later chapters were never recorded. Tests of the browser modul
 
 ## Documents
 
-[Phone app](docs/PHONE.md) · [Phone plan](docs/MOBILE_PLAN.md) · [Architecture](docs/ARCHITECTURE.md) · [Data model](docs/DATA_MODEL.md) ·
+[Phone app](docs/PHONE.md) · [iPhone checklist](docs/IPHONE_CHECKLIST.md) · [Phone plan](docs/MOBILE_PLAN.md) · [Architecture](docs/ARCHITECTURE.md) · [Data model](docs/DATA_MODEL.md) ·
 [Extraction and review](docs/EXTRACTION.md) · [Importing](docs/IMPORTING.md) ·
 [Local models](docs/LOCAL_MODELS.md) · [Performance](docs/PERFORMANCE.md) · [Decisions](docs/DECISIONS.md) (including why not Rattle) · [Roadmap](docs/ROADMAP.md) ·
 [Agent guide](AGENTS.md)

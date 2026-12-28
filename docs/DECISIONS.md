@@ -126,6 +126,22 @@ second small codebase and no automatic copy between devices: files carry data ac
 No history of changes is kept, so if two devices edit one record, the older edit is lost, and deletions do not travel.
 That is enough for backups. Sync would need more.
 
+## 22. The phone ports the projection, and the desktop checks it
+
+A shared implementation would need Python in the browser or a build step. Two implementations can drift, so a test runs
+the desktop's own code on demo and random worlds and requires the same answer at every chapter.
+
+## 23. The phone's gate is a module boundary
+
+SQLite can refuse a careless query; IndexedDB cannot. Instead one module reads story records and gives out views, and a
+test fails if another module tries. This is weaker than the desktop's authorizer, so the browser test also looks for
+later text on every codex screen.
+
+## 24. Phone records are kept beside the desktop's file
+
+Editing the imported file in place would be simpler, until it is imported again. Kept apart, neither can overwrite the
+other. The cost is a check that numbers in a new file still mean the same entries.
+
 ## Open questions
 
 - **Ordering within a chapter.** Entry order is used. Sub-chapter positions are not modelled.

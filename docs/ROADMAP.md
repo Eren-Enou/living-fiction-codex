@@ -3,7 +3,8 @@
 The main direction is now the iPhone app. Its phases are in [MOBILE_PLAN.md](MOBILE_PLAN.md).
 
 - **Phase 1, foundation**: built and published. Not yet used on an iPhone.
-- **Next, phase 2**: story reference on the phone, with the spoiler tests.
+- **Phase 2, story reference**: built and published: desktop stories, looking back, search, quick entry.
+- **Next**: work through the [iPhone checklist](IPHONE_CHECKLIST.md), then use it daily before adding more.
 
 The rest of this page is about the desktop app, which is kept working but gets no new features for now.
 

@@ -9,16 +9,48 @@ phone. No code in it sends data anywhere, and its content security policy limits
 |---|---|
 | `model.js` | What reading means: positions, sittings, history, milestones. Pure |
 | `backup.js` | The file format, its validation, desktop worlds, merging. Pure |
+| `knowledge.js` | The spoiler gate, the view of a story at one point, search, "recently", and composing new records. Pure |
+| `worldfile.js` | Checks desktop story files and phone records, by the rules of the desktop's database. Pure |
+| `codex.js` | **The only module that reads stored story records.** Hands out views |
+| `codexviews.js`, `codexsheets.js` | The codex screens and the panels for writing |
 | `db.js` | Atomic writes to IndexedDB |
 | `store.js` | Records in memory, changed only after storage confirms |
 | `ui.js`, `sheets.js`, `views.js`, `settings.js` | Elements, panels, screens |
 | `app.js` | Start, navigation, updates |
 | `sw.js` | Keeps the program for offline use. Never sees reading data |
 
+## The spoiler boundary
+
+What is stored for a story reaches past the reader's progress. It therefore never leaves `codex.js`. Everything else
+calls `codex(titleId, point)`, which refuses to go past the title's own progress and returns a view built by `look`:
+
+1. **Gate**: drop every record, entry, link, note, chapter title and checkpoint learned after the point.
+2. **Project**: from copies of what is left, work out names, aliases, revealed identities, what replaced what.
+3. Lists, counts, search, suggestions and "recently" take the view, so they have nothing later to show.
+
+`docs/ARCHITECTURE.md` explains the same design on the desktop, which is the specification. The phone must agree with
+it at every chapter.
+
+- The codex opens at current progress. Looking back ends when the reader leaves it.
+- Damaged records are reported without a reason, and an import never says how much a file holds.
+- Notes from a desktop file that belong to later chapters stay out of the journal until the reader gets there. What was
+  written on the phone is never hidden from its writer in the journal.
+- A story counts in one unit. Desktop stories count chapters. One started on the phone uses what its title counts.
+
+## Writing things down
+
+*Record* on a title, or + in its codex. A fact, a connection, another name, or "is the same person", learned at a
+point the reader has reached; new names ask only what they are. Replacing a record keeps the old one: it *changed*, or
+*was never true*, or the two *conflict*. A guess cannot replace what the story says.
+
+Phone records live in their own store and may point at desktop records. They never alter the desktop's file. They do
+not travel back to the desktop yet.
+
 ## Rules
 
-- **Run `python tools/stamp_phone.py` after changing anything in `phone/`.** It writes the file list and a
-  version into `sw.js`. Without it, installed copies never update. A test checks it.
+- **Run `python tools/stamp_phone.py` after changing anything in `phone/`.** It writes each file's hash and a
+  version into `sw.js`. Without it, installed copies never update. A copy fetched halfway through publishing does not
+  match its hash and is tried again later. A test checks the stamp.
 - Change stored data by adding a numbered step in `db.js`, never by editing an old one. Change the file format
   by raising its version and still reading the old one.
 - An imported file is untrusted: every field is checked and rebuilt. Importing never removes anything.
@@ -27,13 +59,26 @@ phone. No code in it sends data anywhere, and its content security policy limits
 
 ## The exported file
 
-`{ "format": "codex-phone", "version": 1, "exportedAt", "titles", "sessions", "journal", "worlds" }`.
+`{ "format": "codex-phone", "version": 2, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge" }`.
+Version 1, without `knowledge`, is still read.
 Records are matched by `id`, and the later `updatedAt` wins. **It is not encrypted.** A deletion is not
 recorded, so importing an older file brings a deleted title back.
 
-A story exported from the desktop app (`codex-world`) can be imported too. It becomes a title with its
-progress, sessions and notes. The rest of the world is kept whole but not shown yet. After you make progress on
-the phone, importing the story again does not move it back.
+### Desktop stories
+
+A `codex-world` file is checked completely before anything is stored: types, choices, references, dates that point at
+real chapters, duplicates, and records this app does not know. One fault refuses the whole file, and a write is one
+transaction, so nothing is ever half imported. Files the desktop exports, complete or "as of" a chapter, are accepted.
+
+| When importing a story that is already here | What happens |
+|---|---|
+| A title with the same name exists | It asks whether to add the codex to it. Default: yes |
+| The phone is further along | Its place stays, and the panel says so |
+| The file is further along | It asks. Default: stay, since moving on shows more of the codex |
+| A note was edited on the phone | The phone's stays |
+| The file leaves out records kept here | It asks. Default: keep the ones here |
+| Phone records point at something the file no longer has | The story records here stay, and the panel says so |
+| Reading was recorded in both places | The same chapters are counted once |
 
 ## Installing
 
@@ -60,9 +105,13 @@ Open <http://localhost:8430>. Data there is separate from the phone's.
 
 ## Tests
 
+`tests/test_phone_codex.py` compares the phone with the desktop at every chapter of both demo stories and 25 random
+worlds, checks that no view depends on later records, and that the phone refuses every damaged file the desktop refuses.
+`tests/test_phone_screens.py` walks the codex in a browser with text that names the chapter it belongs to, looking for
+any that is too late, then offline, and upgrades a phone that holds data from the first version.
+
 `tests/phone_model.test.mjs` covers the pure modules. `tests/test_phone.py` uses the app in headless Edge or
 Chrome, killing the browser between steps: daily use, layout at 320, 375 and 430 pixels in both themes, a
 server that refuses to answer, export and import, and an update.
 
-**Not covered: Safari.** Check on an iPhone: installing, opening in airplane mode, the keyboard over a panel,
-the share sheet, and choosing a cover photo.
+**Not covered: Safari.** Use the [iPhone checklist](IPHONE_CHECKLIST.md).

@@ -65,7 +65,8 @@ no build step. It shares conventions with the desktop app but no code, since it 
 | Title | Format (web serial, manga, book), status, position, and what counts as progress |
 | Session | From, to, when. Repeated taps in one sitting are one session |
 | Journal entry | Thought, theory, moment or review, with the position at which it was written |
-| World | A desktop world file, kept whole for phase 2 |
+| World | A desktop world file, kept whole |
+| Knowledge | An entry or record written on the phone, which may point at a desktop record |
 
 A **position** has an optional volume, chapter and page, and allows 10.5. A title counts one of them. Its
 length is *the latest released* while it is ongoing, and *the total* once finished, so "caught up" is a normal
@@ -73,10 +74,11 @@ state and a serial never looks like an incomplete book.
 
 ## Phases
 
-1. **Foundation** (this milestone): installable shell, navigation, library, progress, journal, history,
+1. **Foundation** (done): installable shell, navigation, library, progress, journal, history,
    export and import.
-2. **Story reference**: characters, factions, places, terms and relationships on the phone. Port the
-   projection, and show desktop worlds already imported. The spoiler tests come with it.
+2. **Story reference** (done, awaiting the [iPhone checklist](IPHONE_CHECKLIST.md)): the desktop's projection on the
+   phone, desktop stories, looking back, search, and quick entry. Next here: changing the date of a phone record,
+   sending phone records to the desktop, and merging duplicates.
 3. **AI companion**: conversations for one title, given only what is known at the recorded position. Which
    provider, what it costs and what text leaves the phone each need a decision first.
 4. **Recommendations** from ratings, reviews and history, explained by what they are based on.

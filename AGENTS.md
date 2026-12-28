@@ -19,6 +19,8 @@ Every fiction is an independent world, and every chapter advances the reader's k
    in `guard.js`; a late answer may belong to another chapter or world.
 
 9. **Phone data stays on the phone** until the reader exports it. `phone/` makes no requests except for its own files.
+10. **On the phone, only `codex.js` reads story records.** Everyone else asks it for a view. Knowledge rules change in
+    `codex/knowledge.py` and `phone/knowledge.js` together.
 
 ## Layout
 
