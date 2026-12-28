@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +25,7 @@ BROWSER = next((p for p in [
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
+        self.server.asked.append((time.time(), path))
         if path == "/test/world.json":
             return self.answer(json.dumps(self.server.world).encode(), "application/json")
         for prefix, folder in PLACES.items():
@@ -51,7 +53,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        self.server.results.put(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "beat" in body:
+            self.server.beats.append((time.time(), body["beat"]))
+        else:
+            self.server.results.put(body)
         self.send_response(204)
         self.end_headers()
 
@@ -61,6 +67,19 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # The offline copy asks for every file at once, and the usual 5 may turn some away.
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.asked, self.beats = [], []
+
+    def answer_to(self, step, wait):
+        """An answer sent twice must not be taken for that of the next step."""
+        end = time.time() + wait
+        while True:
+            result = self.results.get(timeout=max(0, end - time.time()))
+            if result["run"] == step:
+                return result
 
     def handle_error(self, request, client_address):
         pass  # Connections cut on purpose.
@@ -92,7 +111,7 @@ class BrowserCase(unittest.TestCase):
              "--window-size=500,1000", "--remote-debugging-port=0", url],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            return server.results.get(timeout=60)
+            return server.answer_to(step, 60)
         except queue.Empty:
             self.fail(f"{step}: the browser did not answer")
         finally:

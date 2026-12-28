@@ -7,7 +7,8 @@ Address: <https://eren-enou.github.io/living-fiction-codex/>
 
 ## Install or update
 
-- [ ] New: Safari, Share, *Add to Home Screen*. It opens without Safari's bars, and Settings says *Installed*.
+- [ ] New: Safari, Share, *Add to Home Screen*. It opens without Safari's bars, and Settings says *Installed. It works without a connection.*
+      Not yet? Close and open it once more, and note that it happened.
 - [ ] Already installed: opening it with a connection offers *Update*. Afterwards everything is still there, and Settings says 1.0.0.
 - [ ] Nothing is hidden by the notch, the Dynamic Island or the home indicator.
 

@@ -69,8 +69,9 @@ export function sheet(title, content, keep = () => false) {
   return dialog;
 }
 
+let fields = 0;
 export const field = (label, control, hint) => {
-  control.id ||= `f-${Math.random().toString(36).slice(2)}`;
+  control.id ||= `f-${++fields}`;
   return h("div", { class: "field" }, h("label", { for: control.id }, label), control, hint && h("small", {}, hint));
 };
 

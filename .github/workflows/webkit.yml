@@ -10,7 +10,7 @@ permissions:
 jobs:
   safari:
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -27,4 +27,9 @@ jobs:
         run: |
           phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone')))")
           xcrun simctl bootstatus "$phone" -b
+          xcrun simctl openurl "$phone" https://localhost || true  # Starts Safari, whose first start is slow.
+          sleep 30
       - run: python3 -m tests.webkit ${{ matrix.where }}
+      - name: Once more, since a single pass can be luck
+        if: always()
+        run: python3 -m tests.webkit ${{ matrix.where }}

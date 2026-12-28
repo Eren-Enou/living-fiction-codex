@@ -13,6 +13,7 @@ First stable version for personal use.
 - Deleted records stay deleted when an older file is imported, unless you ask for them. An import can be undone, and says
   when it replaces something of yours. An exported file is checked before you save it.
 - Saving progress and length is one write. Undo no longer takes back edits made since.
+- Settings says that the app works without a connection only once it does.
 - A fault in one screen no longer blocks the others.
 - Text follows the size chosen in iOS, up to a limit.
 - File format and storage version 4. Older files are still read.

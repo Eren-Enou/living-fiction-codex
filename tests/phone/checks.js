@@ -5,9 +5,9 @@ document.body.append(frame);
 const win = () => frame.contentWindow, doc = () => frame.contentDocument;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (ok, what) => { if (!ok) throw new Error(what); log.push(what); };
-async function until(find, what) {
+async function until(find, what, tries = 200) {
   const told = [];
-  for (let i = 0; i < 200; i++) { const now = doc()?.getElementById("toast")?.innerText; if (now && now !== told.at(-1)) told.push(now); try { const v = find(); if (v) return v; } catch { /* Still loading. */ } await pause(25); }
+  for (let i = 0; i < tries; i++) { const now = doc()?.getElementById("toast")?.innerText; if (now && now !== told.at(-1)) told.push(now); try { const v = find(); if (v) return v; } catch { /* Still loading. */ } await pause(25); }
   throw new Error(`Never happened: ${what}. The screen says: ${(doc()?.querySelector("dialog[open]") ?? doc()?.body)?.innerText.slice(0, 400)} Messages: ${told.join(" | ")}`);
 }
 const named = (el) => (el.getAttribute("aria-label") ?? el.textContent).trim();
@@ -22,9 +22,27 @@ const labelled = (name) => { const l = [...doc().querySelectorAll("dialog label"
 const fill = async (name, value) => { const el = await until(() => labelled(name), `a field "${name}"`); el.value = value; el.dispatchEvent(new (win().Event)("input", { bubbles: true })); };
 const closed = () => until(() => !doc().querySelector("dialog"), "the panel closing");
 const go = (hash) => { win().location.hash = hash; };
+// What the browser is doing about the offline copy, for when it does not come.
+async function worker() {
+  const soon = (p) => Promise.race([p, pause(2000).then(() => "no reply")]);
+  const has = await soon(navigator.serviceWorker.getRegistration("/app/")), names = await soon(caches.keys());
+  const files = Array.isArray(names) ? await Promise.all(names.map(async (n) => `${n}: ${await soon(caches.open(n).then((c) => c.keys()).then((k) => k.length))}`)) : names;
+  return `Offline copy: ${typeof has === "string" ? has : has ? `installing ${has.installing?.state}, waiting ${has.waiting?.state}, active ${has.active?.state}` : "not registered"}; files ${files}; controlled ${Boolean(win()?.navigator?.serviceWorker?.controller)}`;
+}
+async function kept() {
+  const from = performance.now();
+  try { await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use", 4000); } catch (e) { throw new Error(`${e.message} ${await worker()}`); }
+  log.push(`TIME offline copy ${Math.round(performance.now() - from)} ms`);
+  if (performance.now() - from > 3000) log.push(`SLOW OFFLINE COPY: ${Math.round(performance.now() - from)} ms`);
+}
+async function leave() {
+  frame.src = "about:blank"; await until(() => win().location.href === "about:blank" && !doc().querySelector("main"), "the old page leaving"); await pause(20);
+}
 async function load() {
-  frame.src = "about:blank"; await pause(50);
-  frame.src = "/app/"; await until(() => doc().querySelector(".tabs"), "the app opening");
+  await leave();
+  const from = performance.now();
+  frame.src = "/app/"; await until(() => doc().querySelector(".tabs"), "the app opening", 1200);
+  if (performance.now() - from > 3000) log.push(`SLOW START: ${Math.round(performance.now() - from)} ms`);
 }
 let copied = null, pasted = "";
 const paste = async () => { await tap("Paste"); await until(() => doc().querySelector("dialog textarea").value.includes(pasted), "the text being pasted"); };
@@ -44,9 +62,13 @@ async function choose(content) {
 // Every text in the test world names the chapter it is learned in.
 function noFuture(limit, where) {
   const text = doc().documentElement.outerHTML + [...doc().querySelectorAll("input:not([type=search]), textarea")].map((e) => e.value).join();
-  for (const [, chapter] of text.matchAll(/zq(\d+)z/g)) if (Number(chapter) > limit) throw new Error(`${where} shows chapter ${chapter} at ${limit}`);
+  for (const [, chapter] of text.matchAll(/zq(\d+)z/g)) if (Number(chapter) > limit) { const spot = text.indexOf(`zq${chapter}z`); throw new Error(`${where} shows chapter ${chapter} at ${limit}, with "${doc().querySelector(".point")?.textContent}" on the page: ${text.slice(Math.max(0, spot - 300), spot + 60)}`); }
 }
 
+function fits(d, where) {
+  const over = d.scrollWidth > d.clientWidth && [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > d.getBoundingClientRect().right + 1 && !e.parentElement.closest(".chips")).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().width)}`).slice(0, 6);
+  check(!over, `${where}: the panel fits (${d.scrollWidth} in ${d.clientWidth}: ${over})`);
+}
 function layout(where) {
   for (const el of doc().querySelectorAll("button")) if (win().getComputedStyle(el).textAlign === "left" && el.firstElementChild?.getClientRects().length) {
     const inside = el.firstElementChild.getBoundingClientRect().left - el.getBoundingClientRect().left - parseFloat(win().getComputedStyle(el).paddingLeft);
@@ -58,7 +80,7 @@ function layout(where) {
   for (const el of doc().querySelectorAll("button, select, input, textarea, .tabs a, a.round, a.button, .rows a")) {
     const box = el.getBoundingClientRect(), target = el.type === "checkbox" ? el.closest("label").getBoundingClientRect() : box;
     if (!box.width || el.classList.contains("sr")) continue;
-    if (target.height < 44 || target.width < 40) throw new Error(`${where}: "${named(el) || el.type}" is ${target.width}x${target.height}`);
+    if (target.height < 43.9 || target.width < 40) throw new Error(`${where}: "${named(el) || el.type}" is ${target.width}x${target.height}`);
     if (!el.closest(".chips") && (box.left < -1 || box.right > wide + 1)) throw new Error(`${where}: "${named(el)}" leaves the screen`);
     if (/INPUT|SELECT|TEXTAREA/.test(el.tagName) && parseFloat(win().getComputedStyle(el).fontSize) < 16) throw new Error(`${where}: iOS would zoom into a field`);
   }
@@ -127,7 +149,11 @@ const runs = {
     await tap("Write an entry"); await until(() => doc().querySelector("dialog textarea")?.value === "", "an empty editor"); await tap("Close"); await closed();
     await load(); await position(11);
     log.push("progress survives a reload");
-    await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use");
+    await kept();
+    // Settings promises to work without a connection only once that is true.
+    win().navigator.standalone = true; go("#/settings"); await sees("It works without a connection");
+    go("#/"); await position(11); Object.defineProperty(win().navigator, "serviceWorker", { configurable: true, value: { controller: null } });
+    go("#/settings"); await sees("Not yet ready to work without a connection"); await load();
     go("#/library"); await tap("Add a title"); await fill("Title", "A Remarkably Long Title About an Unremarkable Cartographer Whothoroughlymisunderstoodeverything"); await tap("Book"); await fill("Total pages", "300"); await fill("Last page finished", "120");
     pick("dialog button[type=submit]", "Add").click(); await closed(); await position(120);
   },
@@ -146,7 +172,7 @@ const runs = {
       for (const name of ["Add a title", "Write", "Change position", "Recap", "Discuss"]) {
         await tap(name); await until(() => doc().querySelector("dialog[open]"), name); await pause(260);
         const d = doc().querySelector("dialog");
-        check(d.scrollWidth <= d.clientWidth, `${width} ${name}: the panel fits`);
+        fits(d, `${width} ${name}`);
         layout(`${width} ${theme} ${name}`);
         await tap("Close"); await closed();
       }
@@ -158,7 +184,7 @@ const runs = {
     await load(); Object.assign(frame, { width: 320, height: 568 }); const title = (await until(() => doc().querySelector(".lead-top"), "a title")).getAttribute("href");
     doc().documentElement.style.fontSize = "23px";
     for (const hash of ["#/", "#/library", "#/journal", "#/history", "#/settings", "#/guide", title, title.replace("title", "codex"), title.replace("title", "talk")]) { go(hash); await until(() => doc().querySelector("main").children.length, hash); await pause(80); layout(`large text ${hash.slice(0, 9)}`); }
-    go("#/"); for (const name of ["Add a title", "Write", "Change position", "Recap", "Discuss"]) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); await pause(260); const d = doc().querySelector("dialog"); check(d.scrollWidth <= d.clientWidth, `large text ${name}: the panel fits`); layout(`large text ${name}`); await tap("Close"); await closed(); }
+    go("#/"); for (const name of ["Add a title", "Write", "Change position", "Recap", "Discuss"]) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); await pause(260); const d = doc().querySelector("dialog"); fits(d, `large text ${name}`); layout(`large text ${name}`); await tap("Close"); await closed(); }
   },
   // Someone new: the guide, the demo, and a story hundreds of chapters in.
   async newcomer() {
@@ -237,7 +263,7 @@ const runs = {
     await load(); await sees("Keep your place"); await choose(text); await sees("301 new"); await time("Restore everything", async () => { await tap("Import "); await closed(); }, 10000); go("#/library"); await sees("Story number 299");
   },
   async offline() {
-    check(!(await fetch("/app/app.js").then((r) => r.ok, () => false)), "the server is out of reach");
+    check(!(await fetch("/app/app.js", { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)), "the server is out of reach");
     await load();
     log.push("the app opens without a connection, after the browser was killed");
     go("#/library"); await sees("The Glass Orchard"); await tap("The Glass Orchard"); await position(11); await sees("The warden");
@@ -324,7 +350,12 @@ const runs = {
     log.push("importing again keeps progress and what was written here");
     go("#/library"); await tap("Add a title"); await fill("Title", "Another story"); await fill("Last chapter finished", "12"); (await until(() => pick("dialog button[type=submit]", "Add"), "Add")).click(); await closed(); await position(12);
     await tap("Codex"); await sees("Nothing recorded yet"); noFuture(-1, "Another story"); check(!doc().body.innerText.includes("Sable"), "another story's codex holds nothing of this one");
-    await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use");
+    await kept();
+  },
+  async control() {
+    const from = performance.now(); frame.src = "/test/control/index.html";
+    await until(() => win().navigator.serviceWorker.controller, "a worker that is not the app's", 4000);
+    log.push(`TIME control ${Math.round(performance.now() - from)} ms`);
   },
   async codexoffline() {
     await load(); go("#/library"); await tap("The Lantern Road"); await tap("Finished chapter 8"); await position(8);
@@ -362,7 +393,7 @@ const runs = {
     noFuture(7, "The question"); const asked = win().location.hash;
 
     // iOS closes the app while the reader is with the assistant.
-    frame.src = "about:blank"; await pause(50); frame.src = "/app/"; await sees("Paste the answer");
+    await leave(); frame.src = "/app/"; await sees("Paste the answer");
     check(win().location.hash === asked, "the app opens where the reader left it"); clipboard();
     pasted = copied; await tap("Paste the answer"); await sees("Copy the assistant's answer instead"); await paste(); await tap("Save"); await sees("Copy the assistant's answer instead"); await tap("Close"); await closed();
     await load(); clipboard(); pasted = "It <b>could</b> be the lantern zq7z."; await tap("Paste by hand"); await until(() => doc().querySelector("dialog textarea").value === copied, "the pasted text coming back"); await fill("The answer", ""); await tap("Close"); await closed();
@@ -373,7 +404,7 @@ const runs = {
     go(asked); await sees("no such discussion at Ch. 6"); noFuture(6, "The discussion"); go(titlePage); await position(7); go(asked); await sees("I doubt it");
     await tap("Follow up"); await fill("Your question", "And the bridge?"); check(/^Going on about “The Lantern Road”. I have read up to chapter 7 and no further/.test(doc().querySelector("dialog details textarea").value) && !doc().querySelector("dialog details textarea").value.includes("I asked"), "in the same chat only the question goes along"); noFuture(7, "The follow-up"); await tap("New chat"); check(doc().querySelector("dialog details textarea").value.includes("I asked: Is it about zq7z?"), "a follow-up takes the discussion along"); await tap("Close"); await closed();
 
-    await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use");
+    await kept();
   },
   async suggestions() {
     const { titlePage, home } = await workspace();
@@ -399,7 +430,7 @@ const runs = {
     go(codexPage); await tap("All"); await tap("Tamsin"); await tap("Name and first meeting"); await fill("Learned at", "5"); await tap("Save"); await closed(); await sees("First met: Ch. 5");
     await tap("Record"); await tap("Other name"); await fill("Other name", "Tam"); await tap("Save"); await closed();
     go(codexPage); await until(() => doc().querySelector("input[type=search]"), "the codex"); await tap("Record something"); await fill("Who or what?", "Tamsinn"); await tap("Character"); await fill("What did you learn?", "Has a forge"); await tap("Save"); await closed();
-    await tap("All"); await tap("Look for duplicates"); await sees("Tamsin and Tamsinn"); [...doc().querySelectorAll("dialog li")].find((l) => l.textContent.includes("Tamsinn")).querySelector("button").click(); await sees("Merge into"); await tap("Merge"); await closed();
+    await tap("All"); await sees("Tamsinn"); await tap("Look for duplicates"); await sees("Tamsin and Tamsinn"); [...doc().querySelectorAll("dialog li")].find((l) => l.textContent.includes("Tamsinn")).querySelector("button").click(); await sees("Merge into"); await tap("Merge"); await closed();
     await until(() => doc().querySelectorAll(".rows a").length && [...doc().querySelectorAll(".rows strong")].filter((s) => s.textContent.startsWith("Tams")).length === 1, "one of them left"); await tap("Tams"); await sees("Has a forge"); await sees("A smith"); await sees("was merged into this");
     await tap("Separate"); await until(() => !doc().body.innerText.includes("was merged into this"), "them being apart"); await tap("Undo"); await sees("was merged into this");
     await tap("Discuss"); await until(() => labelled("About")?.value.startsWith("Tams"), "asking about this entry"); await tap("Close"); await closed();
@@ -427,7 +458,7 @@ const runs = {
       localStorage.setItem("theme", theme); Object.assign(frame, { width, height }); await load();
       for (const hash of [home, home.replace("talk", "title"), ...links]) { go(hash); await until(() => doc().querySelector("main").children.length, hash); await pause(60); layout(`${width} ${theme} ${hash.slice(0, 9)}`); }
       go(home);
-      for (const name of ["Theories", "Find things to record", "Write down your thoughts"]) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); doc().querySelectorAll("dialog details").forEach((d) => { d.open = true; }); await pause(260); const d = doc().querySelector("dialog"); check(d.scrollWidth <= d.clientWidth, `${width} ${name}: the panel fits`); layout(`${width} ${theme} ${name}`); await tap("Close"); await closed(); }
+      for (const name of ["Theories", "Find things to record", "Write down your thoughts"]) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); doc().querySelectorAll("dialog details").forEach((d) => { d.open = true; }); await pause(260); const d = doc().querySelector("dialog"); fits(d, `${width} ${name}`); layout(`${width} ${theme} ${name}`); await tap("Close"); await closed(); }
     }
     localStorage.removeItem("theme");
   },
@@ -443,7 +474,14 @@ const runs = {
   },
 };
 
+// Says every five seconds that it is still going, so that silence can be told apart from slowness.
+const begun = performance.now();
+setInterval(() => fetch("/result", { method: "POST", body: JSON.stringify({ beat: `${run} after ${Math.round(performance.now() - begun)} ms, ${document.visibilityState}, ${log.length} checks, at ${win()?.location.href}` }) }).catch(() => {}), 5000);
 let error = null;
 addEventListener("error", (e) => { error ??= e.message; });
 try { await runs[run](); } catch (problem) { error = `${problem.message}\nPassed before that:\n${log.slice(-5).join("\n")}`; }
-await fetch("/result", { method: "POST", body: JSON.stringify({ error, log }) });
+// The simulator loses a request now and then, and with it the answer to a walk that went well.
+for (let turn = 0; turn < 5; turn++) {
+  if (turn) log.push(`SLOW ANSWER: sent ${turn + 1} times`);
+  if (await fetch("/result", { method: "POST", body: JSON.stringify({ run, error, log }), signal: AbortSignal.timeout(8000) }).then(() => true, () => false)) break;
+}

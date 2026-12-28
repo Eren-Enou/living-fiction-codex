@@ -130,7 +130,7 @@ export function settingsView() {
       h("p", { class: "hint" }, days === null ? "Nothing has changed since your last export." : days < 1 ? "Changed since your last export." : `Not exported for ${days} ${days === 1 ? "day" : "days"}.`),
       h("div", { class: "pair" }, h("button", { class: "primary", onclick: exportData }, "Export"), h("button", { onclick: importFile }, "Import")),
       h("p", { class: "hint" }, "Import also reads a story exported from the desktop app."), storage),
-    h("section", {}, h("h2", {}, "App"), h("p", {}, installed() ? "Installed. It works without a connection." : "Not installed. In Safari, tap Share, then Add to Home Screen."), version,
+    h("section", {}, h("h2", {}, "App"), h("p", {}, installed() ? (navigator.serviceWorker?.controller ? "Installed. It works without a connection." : "Installed. Not yet ready to work without a connection: close the app and open it again while you have one.") : "Not installed. In Safari, tap Share, then Add to Home Screen."), version,
       update.start && h("button", { class: "primary wide", onclick: () => update.start() }, "Update now"),
       h("details", {}, h("summary", {}, "What is new"), h("ul", { class: "bullets" }, CHANGES.map((c) => h("li", {}, c)))),
       h("div", { class: "pair" }, h("a", { class: "button", href: "#/guide" }, "How it works"), demoButton()))] };

@@ -175,6 +175,9 @@ A separate store would need every screen twice. One id, filtered where totals an
 
 WebKit cannot be tested faithfully on Windows without downloading a separate build. Safari's own driver needs no dependency, and also drives the
 iPhone Simulator. It is still not a phone.
+The simulator sometimes stalls for a minute or more, mostly right after Safari starts: pages never load, or a new service worker
+does not start. The walks therefore run twice, warm up first, and compare the app with a worker that keeps a single file.
+Because a real phone might stall too, Settings promises offline use only once the offline copy is in charge.
 
 ## Open questions
 
