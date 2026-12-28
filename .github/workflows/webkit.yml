@@ -1,0 +1,30 @@
+# Uses the phone app in Safari and in the iPhone Simulator. Runs on GitHub's Macs, free for public repositories.
+# Only the made-up stories in this repository are used.
+name: WebKit
+on:
+  push:
+    paths: ["phone/**", "tests/phone/**", "tests/webkit.py", ".github/workflows/webkit.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        where: ["", "--ios"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flask
+      - run: sudo safaridriver --enable
+      - name: Start an iPhone
+        if: matrix.where == '--ios'
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone')))")
+          xcrun simctl bootstatus "$phone" -b
+      - run: python3 -m tests.webkit ${{ matrix.where }}
