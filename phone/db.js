@@ -1,6 +1,6 @@
 // Storage on this phone. A write either happens completely or not at all.
 
-const NAME = "codex-phone", VERSION = 3;
+const NAME = "codex-phone", VERSION = 4;
 let opening = null;
 
 function open() {
@@ -14,6 +14,7 @@ function open() {
       }
       if (event.oldVersion < 2) request.result.createObjectStore("knowledge", { keyPath: "id" });
       if (event.oldVersion < 3) for (const store of ["discussions", "batches"]) request.result.createObjectStore(store, { keyPath: "id" });
+      if (event.oldVersion < 4) for (const store of ["presets", "deleted"]) request.result.createObjectStore(store, { keyPath: "id" });
     };
     request.onsuccess = () => {
       const db = request.result, forget = () => { opening = null; };
@@ -59,13 +60,14 @@ export const loadOne = (store, id) => run([store], "readonly", (tx) => {
   return () => request.result;
 });
 
-// puts: { store: [records] }, removals: { store: [ids] }. Remembers when data last changed, for the backup reminder.
+// puts: { store: [records] }, removals: { store: [ids] }. All of it is written, or none of it.
+// A record that is written again is no longer deleted, so what remembers its deletion goes.
 export const save = (puts, removals = {}) => {
-  const stores = [...new Set([...Object.keys(puts), ...Object.keys(removals), "meta"])];
+  const stores = [...new Set([...Object.keys(puts), ...Object.keys(removals), "deleted"])];
   return run(stores, "readwrite", (tx) => {
+    for (const [store, records] of Object.entries(puts)) if (!["meta", "deleted"].includes(store)) for (const r of records) tx.objectStore("deleted").delete(`${store}:${r.id}`);
     for (const [store, records] of Object.entries(puts)) for (const r of records) tx.objectStore(store).put(r);
     for (const [store, ids] of Object.entries(removals)) for (const id of ids) tx.objectStore(store).delete(id);
-    if (!puts.meta) tx.objectStore("meta").put({ id: "changed", value: new Date().toISOString() });
     return () => undefined;
   });
 };

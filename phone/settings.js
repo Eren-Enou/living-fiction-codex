@@ -1,7 +1,9 @@
 // Appearance, installation, and moving data in and out.
 
 import { STORES, readFile } from "./backup.js";
-import { commit, compare, compareWorld, exportAll, exported, journal, unsavedDays } from "./store.js";
+import { VERSION, CHANGES, update } from "./about.js";
+import { demoButton } from "./guide.js";
+import { bring, journal, compare, compareWorld, exportAll, exported, unsavedDays } from "./store.js";
 import { attempt, chips, form, h, sheet, toast } from "./ui.js";
 
 export const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -22,14 +24,18 @@ export function reminders() {
 export const exportData = () => attempt(async () => {
   const all = await exportAll(), name = `codex-${all.exportedAt.slice(0, 10)}.json`;
   const file = JSON.stringify(all);
+  let sound = true;
+  try { readFile(file); } catch (problem) { sound = problem.message; }  // Better to learn now than when it is needed.
+  // Journal entries for chapters not reached yet are in the file, but not counted aloud.
   const parts = Object.entries({ titles: all.titles.length, sessions: all.sessions.length, journal: journal().length }).map(([s, n]) => `${n} ${WORDS[s][n === 1 ? 0 : 1]}`);
-  fileSheet("Export", file, name, [`One file with everything: ${parts.join(", ")}, your story records and discussions. It is not encrypted, so keep it somewhere private, such as iCloud Drive.`], exported);
+  fileSheet("Export", file, name, [`One file with everything: ${parts.join(", ")}, your story records and discussions. It is not encrypted, so keep it somewhere private, such as iCloud Drive.`, sound === true ? "Checked: this file can be read back." : `Keep your older copies too. This file has a fault and may not import: ${sound}`], exported);
 });
 
 export function fileSheet(heading, content, name, words, after = async () => {}) {
   const file = new File([content], name, { type: "application/json" });
   sheet(heading, (close) => {
-    const done = async () => { await after(); close(); toast("Exported."); };
+    // A full phone cannot note the date, but the file is made all the same.
+    const done = async () => { await after().catch(() => {}); close(); toast("Exported."); };
     const save = () => {
       const url = URL.createObjectURL(file);
       h("a", { href: url, download: name }).click();
@@ -45,7 +51,7 @@ export function fileSheet(heading, content, name, words, after = async () => {})
       h("button", { class: share ? "wide" : "primary wide", onclick: () => { save(); kept.hidden = false; } }, "Save as a file"), kept);
   });
 }
-const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["desktop story", "desktop stories"], knowledge: ["story record", "story records"], discussions: ["discussion", "discussions"], batches: ["list of suggestions", "lists of suggestions"] };
+const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["desktop story", "desktop stories"], knowledge: ["story record", "story records"], discussions: ["discussion", "discussions"], batches: ["list of suggestions", "lists of suggestions"], presets: ["kept question", "kept questions"] };
 export function importFile() {
   const input = h("input", { type: "file", accept: ".json,application/json", onchange: () => attempt(async () => {
     const [file] = input.files;
@@ -53,17 +59,32 @@ export function importFile() {
     if (file.size > 200_000_000) throw new Error("That file is too large.");
     const { world, records } = readFile(await file.text());
     if (world) return worldSheet(await compareWorld(world));
-    const { puts, counts, notes } = await compare(records);
-    const total = STORES.reduce((n, s) => n + puts[s].length, 0);
-    const line = (s) => {
-      const c = counts[s], parts = [c.added && `${c.added} new`, c.updated && `${c.updated} newer than yours`, c.kept && `${c.kept} already here`].filter(Boolean);
-      return parts.length > 0 && h("li", {}, `${WORDS[s][1][0].toUpperCase()}${WORDS[s][1].slice(1)}: ${parts.join(", ")}`);
-    };
-    sheet("Import", (close) => total ? form(`Import ${total}`, async () => { await commit(puts); close(); toast("Imported."); },
-      h("p", {}, "The newest version of each record is used. Nothing of yours is removed."), h("ul", { class: "bullets" }, STORES.map(line)), notes.map((n) => h("p", { class: "hint" }, n)))
-      : h("p", {}, "Everything in this file is already here."));
+    librarySheet(await compare(records));
   }) });
   input.click();
+}
+
+function librarySheet(plan) {
+  const choice = {}, details = h("div", { class: "stack" });
+  let result, button;
+  const draw = () => {
+    result = plan(choice);
+    const { puts, counts, notes, questions } = result, some = STORES.some((s) => puts[s].length), total = STORES.reduce((n, s) => n + counts[s].added + counts[s].updated, 0);
+    const line = (s) => {
+      const c = counts[s], parts = [c.added && `${c.added} new`, c.updated && `${c.updated} newer than yours, replacing them`, c.older && `${c.older} older than yours, not used`, c.kept && `${c.kept} already here`].filter(Boolean);
+      return parts.length > 0 && h("li", {}, `${WORDS[s][1][0].toUpperCase()}${WORDS[s][1].slice(1)}: ${parts.join(", ")}`);
+    };
+    const gone = STORES.filter((s) => counts[s].deleted).map((s) => `${counts[s].deleted} ${WORDS[s][counts[s].deleted === 1 ? 0 : 1]}`);
+    details.replaceChildren(...[
+      h("p", {}, some ? "The newest version of each record is used. Nothing of yours is removed." : questions.deleted ? "Everything else in this file is already here." : "Everything in this file is already here."),
+      h("ul", { class: "bullets" }, STORES.map(line)),
+      questions.deleted && h("div", { class: "field" }, h("span", { class: "label" }, `The file also holds what you deleted here: ${gone.join(", ")}.`), chips("What you deleted", { keep: "Leave deleted", back: "Bring back" }, choice.deleted ?? "keep", (k) => { choice.deleted = k; draw(); })),
+      ...notes.map((n) => h("p", { class: "hint" }, n))].filter(Boolean));
+    if (button) { button.textContent = total ? `Import ${total}` : "Import"; button.hidden = !some; }
+  };
+  const panel = sheet("Import", (close) => form("Import", async () => { const undo = await bring(result.puts); close(); toast("Imported.", "Undo", undo); }, details));
+  button = panel.querySelector("button[type=submit]");
+  draw();
 }
 
 // A desktop story. It says nothing about how much the file holds, because that reaches past the reader's progress.
@@ -85,10 +106,10 @@ function worldSheet(plan) {
   };
   draw();
   sheet("Import a story", (close) => form("Import", async () => {
-    if (STORES.some((s) => result.puts[s].length)) await commit(Object.fromEntries(STORES.filter((s) => result.puts[s].length).map((s) => [s, result.puts[s]])));
+    const some = STORES.filter((s) => result.puts[s].length), undo = some.length && await bring(Object.fromEntries(some.map((s) => [s, result.puts[s]])));
     close();
     location.hash = `#/title/${encodeURIComponent(result.title.id)}`;
-    toast("Imported.");
+    toast("Imported.", undo && "Undo", undo);
   }, details));
 }
 
@@ -100,8 +121,8 @@ export function settingsView() {
     const used = size?.usage ? ` Using ${(size.usage / 1_000_000).toFixed(1)} MB.` : "";
     storage.textContent = `${safe ? "iOS has been asked not to clear this data, and agreed." : "iOS has not promised to keep this data if the phone runs out of space. Export now and then."}${used}`.replaceAll("iOS", apple() ? "iOS" : "The browser");
   }).catch(() => { storage.textContent = "This browser does not say how safely it keeps data. Export now and then."; });
-  const version = h("p", { class: "hint" });
-  globalThis.caches?.keys().then((all) => { const v = all.filter((k) => k.startsWith("codex-phone-")).at(-1); if (v) version.textContent = `Version ${v.slice(12)}`; }).catch(() => {});
+  const version = h("p", {}, `Version ${VERSION}`);
+  globalThis.caches?.keys().then((all) => { const v = all.filter((k) => k.startsWith("codex-phone-")).at(-1); if (v) version.append(h("span", { class: "hint" }, ` (build ${v.slice(12)})`)); }).catch(() => {});
   const days = unsavedDays(new Date());
   return { title: "Settings", back: "#/", content: [
     h("section", {}, h("h2", {}, "Appearance"), chips("Theme", { auto: "Automatic", light: "Light", dark: "Dark" }, theme, (t) => { try { localStorage.setItem("theme", t); } catch { toast("This browser does not remember settings."); } window.applyTheme(); })),
@@ -109,5 +130,8 @@ export function settingsView() {
       h("p", { class: "hint" }, days === null ? "Nothing has changed since your last export." : days < 1 ? "Changed since your last export." : `Not exported for ${days} ${days === 1 ? "day" : "days"}.`),
       h("div", { class: "pair" }, h("button", { class: "primary", onclick: exportData }, "Export"), h("button", { onclick: importFile }, "Import")),
       h("p", { class: "hint" }, "Import also reads a story exported from the desktop app."), storage),
-    h("section", {}, h("h2", {}, "App"), h("p", {}, installed() ? "Installed. It works without a connection." : "Not installed. In Safari, tap Share, then Add to Home Screen."), version)] };
+    h("section", {}, h("h2", {}, "App"), h("p", {}, installed() ? "Installed. It works without a connection." : "Not installed. In Safari, tap Share, then Add to Home Screen."), version,
+      update.start && h("button", { class: "primary wide", onclick: () => update.start() }, "Update now"),
+      h("details", {}, h("summary", {}, "What is new"), h("ul", { class: "bullets" }, CHANGES.map((c) => h("li", {}, c)))),
+      h("div", { class: "pair" }, h("a", { class: "button", href: "#/guide" }, "How it works"), demoButton()))] };
 }

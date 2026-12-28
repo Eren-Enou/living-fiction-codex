@@ -15,6 +15,15 @@ class Files(unittest.TestCase):
         self.assertEqual((ROOT / "phone/sw.js").read_text(encoding="utf-8"), stamp.stamped(),
                          "Run: python tools/stamp_phone.py")
 
+    def test_version_and_demo_are_current(self):
+        about = (ROOT / "phone/about.js").read_text(encoding="utf-8")
+        version = about.split('VERSION = "')[1].split('"')[0]
+        self.assertTrue((ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1].startswith(version))
+        spec = importlib.util.spec_from_file_location("make_demo", ROOT / "tools" / "make_demo.py")
+        demo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(demo)
+        self.assertEqual((ROOT / "phone/demo-story.js").read_text(encoding="utf-8"), demo.story(), "Run: python tools/make_demo.py")
+
     def test_nothing_is_loaded_from_elsewhere(self):
         for path in (ROOT / "phone").rglob("*.js"):
             text = path.read_text(encoding="utf-8")
@@ -38,3 +47,15 @@ class Files(unittest.TestCase):
 class Phone(BrowserCase):
     def test_daily_use(self):
         self.walk("first", "layout", "offline", "moving", "update")
+
+    def test_large_text(self):
+        self.walk("first", "bigtext")
+
+    def test_someone_new(self):
+        self.walk("newcomer")
+
+    def test_taking_things_back(self):
+        self.walk("recovery")
+
+    def test_storage_that_fails(self):
+        self.walk("trouble")

@@ -6,7 +6,7 @@ import { BASES, ENTRY_KINDS, MODES, findEntry, sentence } from "./knowledge.js";
 import { ago, fold, matches, readNumber } from "./model.js";
 import { STATES, nameOf, withNeeds } from "./review.js";
 import { TOPICS, aboutOf, waiting } from "./talk.js";
-import { answerSheet, askSheet, follow, reviewLink, suggestSheet, suggestionsSheet, talkLink, thoughtSheet } from "./talksheets.js";
+import { answerSheet, askSheet, follow, pasteAnswer, pasteSuggestions, presets, reviewLink, suggestSheet, suggestionsSheet, talkLink, thoughtSheet } from "./talksheets.js";
 import { attempt, chips, field, form, h, icon, sheet, toast } from "./ui.js";
 
 const seen = { id: null, topic: "all", query: "", most: 30 };
@@ -27,6 +27,7 @@ export function talkView(id, discussionId, redraw) {
       pending.map((b) => row(reviewLink(id, b.id), b.items.length ? `${b.items.filter((p) => p.state === "pending").length} suggestions to decide` : b.material, `${b.items.length ? "Suggestions" : "Waiting for suggestions"} · ${when(known, b)}`)))),
     section("Talk with an assistant", h("div", { class: "topics" }, Object.entries(TOPICS).map(([k, [name, about]]) => h("button", { onclick: () => askSheet(id, known, { topic: k }) }, h("strong", {}, name), h("small", {}, about))),
       h("button", { onclick: () => suggestSheet(id, known) }, h("strong", {}, "Find things to record"), h("small", {}, "Suggestions for the codex")))),
+    presets().length > 0 && section("Questions you kept", h("ul", { class: "rows" }, presets().map((p) => h("li", {}, h("button", { class: "record", onclick: () => askSheet(id, known, { topic: p.topic, words: p.text }) }, h("strong", {}, p.text), h("small", {}, TOPICS[p.topic][0])))))),
     kept.length > 0 && section("Saved", saved(id, known, kept))] };
 }
 
@@ -54,7 +55,8 @@ function discussion(id, known, discussionId) {
   return { title: "", back, content: [
     h("div", {}, h("h1", { class: "asked" }, mine ? "Your thoughts" : d.question), h("p", { class: "hint" }, `${TOPICS[d.topic][0]}${about ? `, ${about.name}` : ""} · ${when(known, d)}`)),
     parent && h("div", { class: "links" }, h("a", { href: talkLink(id, parent.id) }, mine ? "The discussion" : "The question before")),
-    waiting(d) ? h("div", { class: "notice" }, h("p", {}, "The text is copied. Paste it into your assistant, then bring the answer back."), h("button", { class: "primary wide", onclick: () => answerSheet(id, known, d) }, "Paste the answer"),
+    waiting(d) ? h("div", { class: "notice" }, h("p", {}, "The text is copied. Paste it into your assistant, then bring the answer back."), h("button", { class: "primary wide", onclick: () => pasteAnswer(id, known, d) }, "Paste the answer"),
+      h("button", { class: "wide", onclick: () => answerSheet(id, known, d) }, "Paste by hand"),
       h("button", { class: "wide", onclick: () => askSheet(id, known, { topic: d.topic, entry: about ?? null, words: d.question, again: d.id }) }, "Copy it again"))
       : h("p", { class: "words said" }, d.body),
     ...thoughts.map((t) => h("section", {}, h("header", {}, h("h2", {}, "Your thoughts"), h("button", { class: "text", onclick: () => thoughtSheet(id, known, { before: t, parent: d }) }, "Edit")), h("p", { class: "words" }, t.body), h("p", { class: "hint" }, when(known, t)))),
@@ -74,7 +76,8 @@ export function reviewView(id, batchId, redraw) {
   const remove = h("button", { class: "danger", onclick: () => attempt(async () => { const undo = await drop(id, "batches", batch.id); location.hash = back; toast("Deleted. What you added to the codex stays.", "Undo", undo); }) }, items.length ? "Delete this list" : "Delete");
   const head = h("div", {}, h("h1", {}, "Suggestions"), h("p", { class: "hint" }, `From ${where} · ${ago(batch.createdAt, new Date())}`));
   if (!items.length) {
-    return { title: "", back, content: [head, h("div", { class: "notice" }, h("p", {}, "The text is copied. Paste it into your assistant, then bring the answer back."), h("button", { class: "primary wide", onclick: () => suggestionsSheet(id, batch) }, "Paste the answer"),
+    return { title: "", back, content: [head, h("div", { class: "notice" }, h("p", {}, "The text is copied. Paste it into your assistant, then bring the answer back."), h("button", { class: "primary wide", onclick: () => pasteSuggestions(id, batch) }, "Paste the answer"),
+      h("button", { class: "wide", onclick: () => suggestionsSheet(id, batch) }, "Paste by hand"),
       h("button", { class: "wide", onclick: () => suggestSheet(id, known, batch) }, "Change or copy it again")), section("Your summary", h("p", { class: "words" }, batch.material)), remove] };
   }
   const act = (words, work) => () => attempt(async () => toast(words, "Undo", await work()));

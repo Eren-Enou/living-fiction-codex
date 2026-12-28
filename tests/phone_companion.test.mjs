@@ -168,6 +168,7 @@ test("merging a duplicate changes no record, and reveals stay reveals", () => {
 const library = () => {
   const knowledge = story(), { items, handles, fingerprint } = batchOf(knowledge, 7), { made, items: next } = accept(items, ["ilse"], at(knowledge, 7), ctx()), stamp = NOW.toISOString();
   return { titles: [title], sessions: [], journal, worlds: [], knowledge: [...knowledge, ...made, joining(at(knowledge, 20), knowledge[0].id, knowledge.find((r) => r.kind === "faction").id, ctx())], discussions,
+    presets: [{ id: "p1", topic: "theories", text: "What would falsify this?", createdAt: stamp, updatedAt: stamp }], deleted: [{ id: "journal:gone", deletedAt: stamp }],
     batches: [{ id: "b1", titleId: title.id, unit: "chapter", at: 7, material: "Maren met Ilse", fingerprint, handles, items: next, createdAt: stamp, updatedAt: stamp }] };
 };
 const none = Object.fromEntries(Object.keys(library()).map((s) => [s, []])), through = (all) => readFile(JSON.stringify(exportDocument(all, NOW))).records;
@@ -179,10 +180,13 @@ test("export and import keep discussions, suggestions and merges, and refuse dam
   assert.deepEqual(merge(all, through(all)).puts, none);
   const bad = [(f) => { f.discussions[0].at = -1; }, (f) => { f.discussions[0].topic = "toString"; }, (f) => { f.discussions[0].titleId = "x"; }, (f) => { f.discussions[0].body = 5; }, (f) => { f.batches[0].items[0].state = "verified"; }, (f) => { f.batches[0].items[0].made = null; },
     (f) => { f.batches[0].items[1].data.known_from = 8; }, (f) => { f.batches[0].items[1].data.basis = "x"; }, (f) => { f.batches[0].items.push(f.batches[0].items[0]); }, (f) => { f.batches[0].handles.entries = [["1", "x"]]; }, (f) => { f.batches[0].handles = null; },
-    (f) => { f.knowledge.at(-1).gone_id = "nobody"; }, (f) => { f.knowledge.at(-1).kept_id = f.knowledge.at(-1).gone_id; }, (f) => { f.knowledge.at(-2).checked = "yes"; }, (f) => { delete f.batches; }];
+    (f) => { f.knowledge.at(-1).gone_id = "nobody"; }, (f) => { f.knowledge.at(-1).kept_id = f.knowledge.at(-1).gone_id; }, (f) => { f.knowledge.at(-2).checked = "yes"; }];
   for (const change of bad) { const copy = structuredClone(all); change(copy); assert.throws(() => through(copy), /damaged/, String(change)); }
+  const cut = exportDocument(all, NOW);
+  delete cut.batches;
+  assert.throws(() => readFile(JSON.stringify(cut)), /damaged/);
   const old = JSON.parse(JSON.stringify(exportDocument({ ...all, knowledge: story() }, NOW)));
-  old.version = 2; delete old.discussions; delete old.batches;
+  old.version = 2; delete old.discussions; delete old.batches; delete old.presets; delete old.deleted;
   assert.deepEqual([readFile(JSON.stringify(old)).records.discussions, readFile(JSON.stringify(old)).records.batches], [[], []]);
 });
 

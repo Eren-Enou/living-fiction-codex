@@ -69,6 +69,7 @@ class Server(ThreadingHTTPServer):
 class BrowserCase(unittest.TestCase):
     def walk(self, *steps, world=None):
         """Each step starts the browser again with the same profile, so data has to come from storage."""
+        logs = {}
         server = Server(("127.0.0.1", 0), Handler)
         server.results, server.offline, server.newer, server.world = queue.Queue(), False, False, world
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -81,6 +82,8 @@ class BrowserCase(unittest.TestCase):
                     result = self.browse(server, profile, step)
                     self.assertIsNone(result["error"], f"{step}: {result['error']}")
                     self.assertTrue(result["log"])
+                    logs[step] = result["log"]
+        return logs
 
     def browse(self, server, profile, step):
         url = f"http://localhost:{server.server_port}/test/page.html?run={step}"

@@ -12,7 +12,7 @@ let lists = 0;
 
 // A name with suggestions from what is known at the chosen point. A new name asks what it is.
 function who(label, names, wide) {
-  const listId = `names-${++lists}`, kind = { value: null }, input = h("input", { autocomplete: "off", autocapitalize: "words", list: listId });
+  const listId = `names-${++lists}`, kind = { value: null }, input = h("input", { autocomplete: "off", autocapitalize: "words", maxlength: 500, list: listId });
   const list = h("datalist", { id: listId }), kinds = h("div", { class: "field", hidden: true });
   const draw = () => {
     const known = names(), typed = fold(input.value.trim());
@@ -33,7 +33,7 @@ export function recordSheet(titleId, known, entry, replaces) {
   // Suggestions come from the point being written about, so they cannot name what is learned later.
   const names = () => { const n = point(), view = n === null ? null : codex(titleId, n)?.view; return view ? view.entries.flatMap((e) => [e.name, ...e.aliases]) : []; };
   const subject = who("Who or what?", names), object = who("Connected to", names);
-  const label = h("input", { autocomplete: "off", autocapitalize: "none" }), text = h("textarea", { rows: 3, value: draft.value ?? "" });
+  const label = h("input", { autocomplete: "off", autocapitalize: "none", maxlength: 500 }), text = h("textarea", { rows: 3, value: draft.value ?? "" });
   if (draft.subject) { subject.input.value = draft.subject; subject.draw(); }
   if (replaces) label.value = replaces.predicate;
   const keep = () => { if (!entry && !replaces) written.keep(text.value.trim() || subject.input.value.trim() ? { type: now.type, basis: now.basis, value: text.value, subject: subject.input.value } : null); };
@@ -86,7 +86,7 @@ export function knowledgeSheet(titleId, known, a) {
 knowledgeSheet.remove = (titleId, id, after) => attempt(async () => { const undo = await forget(titleId, id); after(); toast("Deleted.", "Undo", undo); });
 
 export function editSheet(titleId, known, a) {
-  const label = h("input", { autocomplete: "off", value: a.predicate }), text = h("textarea", { rows: 3, value: a.value }), where = h("input", { inputmode: "decimal", autocomplete: "off", value: a.known_from });
+  const label = h("input", { autocomplete: "off", maxlength: 500, value: a.predicate }), text = h("textarea", { rows: 3, value: a.value }), where = h("input", { inputmode: "decimal", autocomplete: "off", value: a.known_from });
   const first = a.kind === "name" && a.predicate === "primary";
   sheet("Edit", (close) => form("Save", async () => {
     const at = readNumber(where.value);

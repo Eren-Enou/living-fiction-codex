@@ -1,7 +1,8 @@
 // Panels for adding and changing things.
 
-import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, at, newEntry, newTitle, place, readNumber, setStatus, webLink } from "./model.js";
+import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, at, fold, newEntry, newTitle, place, readNumber, setStatus, webLink } from "./model.js";
 import { commit, moveTo, removeEntry, removeTitle, state, titles } from "./store.js";
+import { DEMO } from "./demo.js";
 import { attempt, chips, drafts, field, form, h, options, sheet, toast } from "./ui.js";
 
 const number = (value, label) => h("input", { inputmode: "decimal", autocomplete: "off", value: value ?? "", placeholder: "–", "aria-label": label });
@@ -25,8 +26,7 @@ export function progressSheet(title) {
   sheet(title.title, (close) => form("Save", async () => {
     const to = Object.fromEntries(units.map((u) => [u, read(inputs[u], UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1))]));
     const total = read(length, title.ongoing ? "The latest release" : "The total");
-    if (total !== title.length) await commit({ titles: [{ ...state.titles.get(title.id), length: total, updatedAt: new Date().toISOString() }] });
-    const undo = await moveTo(title.id, () => to);
+    const undo = await moveTo(title.id, () => to, { length: total });
     close();
     moved(title.id, undo);
   },
@@ -56,7 +56,9 @@ async function shrink(file) {
 export function titleSheet(title, done = () => {}) {
   const now = { format: title?.format ?? "serial", status: title?.status ?? "reading", unit: title?.unit ?? "chapter", cover: title?.cover ?? "" };
   let touched = false;
-  const name = h("input", { autocomplete: "off", autocapitalize: "words", value: title?.title }), author = h("input", { autocomplete: "off", autocapitalize: "words", value: title?.author });
+  // Two copies of one story are hard to put together later.
+  const same = () => { const typed = fold(name.value.trim()), t = typed && titles().find((x) => x.id !== title?.id && x.id !== DEMO && fold(x.title) === typed); twin.textContent = t ? `You already have ${t.title}, ${STATUS[t.status].toLowerCase()}, at ${place(t.position, t.unit)}.` : ""; twin.hidden = !t; };
+  const name = h("input", { autocomplete: "off", autocapitalize: "words", maxlength: 500, value: title?.title }), twin = h("p", { class: "hint", role: "status" }), author = h("input", { maxlength: 500, autocomplete: "off", autocapitalize: "words", value: title?.author });
   const link = h("input", { type: "url", inputmode: "url", autocomplete: "off", autocapitalize: "none", placeholder: "Where you read it", value: title?.link });
   const position = number(null, "Position"), length = number(title?.length, "Length"), ongoing = h("input", { type: "checkbox", checked: title?.ongoing ?? true });
   const unit = h("select", { onchange: () => { now.unit = unit.value; label(); } }, options({ chapter: "Chapters", volume: "Volumes", page: "Pages" }, now.unit));
@@ -69,7 +71,8 @@ export function titleSheet(title, done = () => {}) {
   const preview = h("span", {});
   const file = h("input", { type: "file", accept: "image/*", class: "sr", id: "cover-file", onchange: () => attempt(async () => { if (file.files[0]) { now.cover = await shrink(file.files[0]); touched = true; show(); } }) });
   const show = () => preview.replaceChildren(...(now.cover ? [h("img", { src: now.cover, alt: "Cover" }), h("button", { type: "button", onclick: () => { now.cover = ""; touched = true; show(); } }, "Remove")] : []));
-  show(); label();
+  show(); label(); same();
+  name.addEventListener("input", same);
 
   sheet(title ? "Edit title" : "Add a title", (close) => {
     const body = form(title ? "Save" : "Add", async () => {
@@ -84,15 +87,17 @@ export function titleSheet(title, done = () => {}) {
       }
       close();
     },
-    field("Title", name),
+    field("Title", name), twin,
     chips("Format", Object.fromEntries(Object.entries(FORMATS).map(([k, f]) => [k, f.name])), now.format, (k) => {
       now.format = k; ongoing.checked = FORMATS[k].ongoing; unit.value = now.unit = FORMATS[k].unit; label();
     }),
+    h("div", { class: "trio" }, !title && positionField, lengthField),
+    !title && h("p", { class: "hint" }, "Already part-way? Type where you are. What came before is not counted as reading today."),
+    field("Link", link, "One tap opens it. Nothing is fetched from it."),
     !title && h("div", { class: "field" }, h("span", { class: "label" }, "Status"), chips("Status", STATUS, now.status, (k) => { now.status = k; })),
-    h("div", { class: "trio" }, !title && positionField, lengthField, field("Track by", unit)),
-    h("label", { class: "switch" }, h("span", {}, "Still being released"), ongoing),
-    field("Author", author), field("Link", link, "Opens from the title's page. Nothing is fetched from it."),
-    h("div", { class: "cover-row" }, preview, h("label", { class: "button", for: "cover-file" }, now.cover ? "Change cover" : "Add a cover"), file),
+    h("details", { open: Boolean(title) }, h("summary", {}, "Author, cover and more"), h("div", { class: "stack" }, field("Author", author),
+    h("div", { class: "duo" }, field("Track by", unit), h("label", { class: "switch" }, h("span", {}, "Still being released"), ongoing)),
+    h("div", { class: "cover-row" }, preview, h("label", { class: "button", for: "cover-file" }, now.cover ? "Change cover" : "Add a cover"), file))),
     title && h("button", { type: "button", class: "danger", onclick: () => { close(); removeSheet(title); } }, "Delete this title"));
     body.addEventListener("input", () => { touched = true; });
     return body;
@@ -105,7 +110,7 @@ function removeSheet(title) {
     close();
     location.hash = "#/library";
     toast(`Deleted ${title.title}.`, "Undo", undo);
-  }, h("p", {}, "Its history and journal entries go with it. To keep them, mark it dropped or completed instead.")));
+  }, h("p", {}, "Its history, journal entries, codex and discussions go with it. To keep them, mark it dropped or completed instead.")));
 }
 
 // Journal

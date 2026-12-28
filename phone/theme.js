@@ -11,4 +11,13 @@
   apply();
   dark.addEventListener("change", apply);
   window.applyTheme = apply;
+  // The text size chosen in iOS, within what the screens can hold. Everything here is sized from the root.
+  const size = () => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "font:-apple-system-body;position:absolute;visibility:hidden";
+    document.documentElement.append(probe);
+    document.documentElement.style.fontSize = `${Math.min(23, Math.max(16, (parseFloat(getComputedStyle(probe).fontSize) * 16) / 17))}px`;
+    probe.remove();
+  };
+  if (CSS.supports("-webkit-touch-callout", "none")) { size(); document.addEventListener("visibilitychange", size); }
 })();

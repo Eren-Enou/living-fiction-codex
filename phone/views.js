@@ -6,7 +6,11 @@ import { entrySheet, moved, progressSheet, titleSheet } from "./sheets.js";
 import { attempt, chips, h, icon, options, toast } from "./ui.js";
 import { importFile, reminders } from "./settings.js";
 import { codexLink, leaveCodex, recordFrom } from "./codexviews.js";
-import { talkLink } from "./talksheets.js";
+import { reviewLink, talkLink } from "./talksheets.js";
+import { unfinished } from "./codex.js";
+import { DEMO } from "./demo.js";
+import { addDemo, demoNotice } from "./guide.js";
+import { discussChapter, recapSheet } from "./recap.js";
 
 const hue = (id) => { let n = 2166136261; for (const c of id) n = Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0; return n % 360; };
 const page = (title) => `#/title/${encodeURIComponent(title.id)}`;
@@ -31,38 +35,64 @@ let order = [];
 function inProgress(fresh) {
   const found = arrange(titles(), sessions(), { status: "reading" });
   if (!fresh) found.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  found.sort((a, b) => (a.id === DEMO) - (b.id === DEMO));  // The reader's own stories come first.
   order = found.map((t) => t.id);
   return found;
 }
 
+const FEW = 6;
+let every = false, waits = [];
+// What was left half done: an answer to bring back, or suggestions to decide on. Drawn again only if it changed.
+function waitingList() {
+  const box = h("div", {}), draw = () => box.replaceChildren(...(waits.length ? [h("section", {}, h("h2", {}, "Waiting for you"), h("ul", { class: "rows" }, waits.slice(0, 2).map((w) => {
+    const name = state.titles.get(w.titleId)?.title ?? "", href = w.batch ? reviewLink(w.titleId, w.batch) : talkLink(w.titleId, w.discussion);
+    return h("li", {}, h("a", { href }, h("span", {}, h("strong", { class: "plain" }, w.left ? `${w.left} ${w.left === 1 ? "suggestion" : "suggestions"} to decide` : w.batch ? "Suggestions: paste the answer" : `Paste the answer: ${w.question}`), h("small", {}, name))));
+  })))] : []));
+  draw();
+  unfinished().then((found) => { if (JSON.stringify(found) !== JSON.stringify(waits)) { waits = found; draw(); } }).catch(() => {});
+  return box;
+}
+
+const readLink = (title) => title.link && h("a", { class: "button", href: title.link, target: "_blank", rel: "noopener noreferrer", "aria-label": `Read ${title.title} where you left off` }, "Read ↗");
+function lastNote(title) {
+  const e = journal(title.id).find((x) => x.body);
+  return e && h("button", { class: "note", "aria-label": "Your last note", onclick: () => entrySheet({ entry: e }) }, h("span", { class: "clip" }, e.body), h("small", {}, [KINDS[e.kind], e.position && place({ [e.unit]: e.position[e.unit] }, e.unit)].filter(Boolean).join(" · ")));
+}
+
 export function nowView(fresh) {
-  const [lead, ...rest] = inProgress(fresh), last = lastRead(sessions()), now = new Date();
+  if (fresh) every = false;
+  const [lead, ...rest] = inProgress(fresh), last = lastRead([...sessions(), ...sessions(DEMO)]), now = new Date();
   const content = [reminders()];
   if (!titles().length) {
     content.push(h("div", { class: "welcome" }, h("h2", {}, "Keep your place in every story"),
       h("p", {}, "Add what you are reading, wherever you read it. One tap records each chapter, and your thoughts stay with the moment you had them."),
-      h("button", { class: "primary wide", onclick: addTitle }, "Add your first title"), h("button", { class: "wide", onclick: importFile }, "Import a file")));
+      h("button", { class: "primary wide", onclick: addTitle }, "Add your first title"), h("button", { class: "wide", onclick: importFile }, "Import a file"),
+      h("div", { class: "pair" }, h("button", { class: "text", onclick: addDemo }, "Try a demo story"), h("a", { class: "button text", href: "#/guide" }, "How it works"))));
   } else if (!lead) {
     content.push(h("div", { class: "welcome" }, h("h2", {}, "Nothing in progress"), h("p", {}, "Pick something from your library, or add a title."),
       h("a", { class: "button primary wide", href: "#/library" }, "Open library")));
   } else {
     content.push(h("article", { class: "lead", style: `--hue:${hue(lead.id)}` },
       h("a", { class: "lead-top", href: page(lead) }, cover(lead), h("span", {}, h("strong", {}, lead.title), lead.author && h("small", {}, lead.author),
-        h("small", {}, last.has(lead.id) ? `Read ${ago(last.get(lead.id), now)}` : "Not read yet"))),
+        h("small", {}, [lead.id === DEMO && "Demo", last.has(lead.id) ? `Read ${ago(last.get(lead.id), now)}` : "Nothing recorded yet"].filter(Boolean).join(" · ")))),
       h("button", { class: "position", "aria-label": `Change position: ${place(lead.position, lead.unit)}`, onclick: () => progressSheet(lead) },
         h("b", {}, at(lead).toLocaleString()), h("span", {}, `${lead.unit === "chapter" && lead.position.volume ? `chapter, volume ${lead.position.volume}` : lead.unit}`, remaining(lead) && h("small", {}, remaining(lead)))),
       bar(lead),
       h("div", { class: "pair" }, lead.unit === "page" ? h("button", { class: "primary", onclick: () => progressSheet(lead) }, "Update page")
-        : h("button", { class: "primary", "data-focus": `finish-${lead.id}`, onclick: () => finishNext(lead) }, `Finished ${lead.unit} ${step(lead)}`),
-      h("button", { onclick: () => entrySheet({ titleId: lead.id }) }, "Write"))),
-    rest.length > 0 && h("ul", { class: "rows" }, rest.map((t) => row(t, quick(t)))));
+        : h("button", { class: "primary", "data-focus": `finish-${lead.id}`, onclick: () => finishNext(lead) }, `Finished ${lead.unit} ${step(lead)}`), readLink(lead)),
+      h("div", { class: "pair three" }, h("button", { onclick: () => entrySheet({ titleId: lead.id }) }, "Write"), h("button", { onclick: () => discussChapter(lead.id) }, "Discuss"), h("button", { onclick: () => recapSheet(lead.id), "aria-label": "Recap: where was I?" }, "Recap")),
+      lastNote(lead)), waitingList());
+    const list = h("ul", { class: "rows" }), draw = () => list.replaceChildren(...rest.slice(0, every ? undefined : FEW).map((t) => row(t, quick(t), last.has(t.id) ? ago(last.get(t.id), now) : null)),
+      ...(!every && rest.length > FEW ? [h("li", {}, h("button", { class: "wide text", onclick: () => { every = true; draw(); } }, `Show all ${rest.length + 1} in progress`))] : []));
+    draw();
+    content.push(rest.length > 0 && h("section", {}, h("h2", {}, "Also reading"), list));
   }
   return { title: "Reading", content, actions: [button("settings", "Settings", () => { location.hash = "#/settings"; }), button("add", "Add a title", addTitle)] };
 }
 
-function row(title, end) {
+function row(title, end, read) {
   return h("li", {}, h("a", { href: page(title) }, cover(title), h("span", {}, h("strong", {}, title.title),
-    h("small", {}, [at(title) ? place(title.position, title.unit) : "Not started", at(title) && title.status !== "completed" && remaining(title)].filter(Boolean).join(" · ")), bar(title))), end);
+    h("small", {}, [title.id === DEMO && "Demo", at(title) ? place(title.position, title.unit) : "Not started", at(title) && title.status !== "completed" && remaining(title), read].filter(Boolean).join(" · ")), bar(title))), end);
 }
 
 // Library
@@ -77,12 +107,12 @@ export function libraryView() {
     list.replaceChildren(...found.map((t) => row(t, shelf.status === "all" && h("span", { class: "tag" }, STATUS[t.status]))));
     if (!found.length) list.append(h("li", { class: "none" }, all.length ? "No titles match." : "Your library is empty."));
   };
-  const counts = Object.fromEntries(Object.entries(STATUS).map(([k, l]) => [k, `${l} ${all.filter((t) => t.status === k).length}`]));
+  const counts = Object.fromEntries(Object.entries(STATUS).map(([k, l]) => [k, `${l} ${all.filter((t) => t.status === k && t.id !== DEMO).length}`]));
   draw();
   return { title: "Library", actions: [button("add", "Add a title", addTitle)], content: [
     h("div", { class: "find" }, h("input", { type: "search", enterkeyhint: "search", placeholder: "Title or author", "aria-label": "Search titles", value: shelf.query, oninput: (e) => { shelf.query = e.target.value; draw(); } }),
       h("select", { "aria-label": "Sort", onchange: (e) => { shelf.sort = e.target.value; draw(); } }, options(SORTS, shelf.sort))),
-    chips("Status", { all: `All ${all.length}`, ...counts }, shelf.status, (s) => { shelf.status = s; draw(); }), count, list] };
+    chips("Status", { all: `All ${all.filter((t) => t.id !== DEMO).length}`, ...counts }, shelf.status, (s) => { shelf.status = s; draw(); }), count, list] };
 }
 
 // One title
@@ -97,7 +127,8 @@ export function titleView(id) {
     ...(!all && past.length > 5 ? [h("li", {}, h("button", { onclick: () => showLog(true) }, `Show all ${past.length}`))] : []));
   showLog(false);
   const rating = entries.find((e) => e.kind === "review" && e.rating)?.rating;
-  return { title: "", back: "#/library", actions: [h("button", { class: "text", onclick: () => titleSheet(title) }, "Edit")], content: [
+  return { title: "", back: "#/library", actions: [id !== DEMO && h("button", { class: "text", onclick: () => titleSheet(title) }, "Edit")].filter(Boolean), content: [
+    id === DEMO && demoNotice(),
     h("div", { class: "hero", style: `--hue:${hue(title.id)}` }, cover(title), h("div", {}, h("h1", {}, title.title), title.author && h("p", {}, title.author),
       h("p", { class: "hint" }, FORMATS[title.format].name, title.ongoing ? ", ongoing" : "", rating && `, rated ${rating} of 5`))),
     h("article", { class: "lead", style: `--hue:${hue(title.id)}` },
@@ -106,9 +137,10 @@ export function titleView(id) {
       bar(title),
       h("div", { class: "pair" }, title.unit === "page" ? h("button", { class: "primary", onclick: () => progressSheet(title) }, "Update page")
         : h("button", { class: "primary", "data-focus": `finish-${title.id}`, onclick: () => finishNext(title) }, `Finished ${title.unit} ${step(title)}`),
-      title.link && h("a", { class: "button", href: title.link, target: "_blank", rel: "noopener noreferrer" }, "Read ↗"))),
+      readLink(title))),
     h("label", { class: "status-row" }, h("span", {}, "Status"), h("select", { onchange: (e) => attempt(async () => { const undo = await changeStatus(title, e.target.value); toast(STATUS[e.target.value], "Undo", undo); }) }, options(STATUS, title.status))),
     h("div", { class: "pair three" }, h("a", { class: "button", href: codexLink(id) }, "Codex"), h("a", { class: "button", href: talkLink(id) }, "Discuss"), h("button", { onclick: () => recordFrom(id) }, "Record")),
+    h("button", { class: "wide text", onclick: () => recapSheet(id) }, "Where was I?"),
     h("section", {}, h("header", {}, h("h2", {}, "Journal"), h("button", { class: "text", onclick: () => entrySheet({ titleId: id }) }, "Write")),
       entries.length ? h("ul", { class: "entries" }, entries.map((e) => entryCard(e, false))) : h("p", { class: "none" }, "Nothing written yet.")),
     h("section", {}, h("h2", {}, "History"), past.length ? log : h("p", { class: "none" }, "Reading you record will be listed here."))] };
@@ -140,7 +172,7 @@ export function journalView() {
     if (!found.length) list.append(h("li", { class: "none" }, all.length ? "No entries match." : "Thoughts, theories, moments and reviews gather here, each with the place in the story where you wrote it."));
   };
   draw();
-  const lead = arrange(titles(), sessions(), { status: "reading" })[0];
+  const lead = arrange(titles().filter((t) => t.id !== DEMO), sessions(), { status: "reading" })[0];
   return { title: "Journal", actions: [button("add", "Write an entry", () => entrySheet({ titleId: lead?.id ?? null }))], content: [
     all.length > 0 && h("div", { class: "find" }, h("input", { type: "search", enterkeyhint: "search", placeholder: "Search your entries", "aria-label": "Search entries", value: shown.query, oninput: (e) => { shown.query = e.target.value; draw(); } })),
     all.length > 0 && chips("Kind", { all: "All", ...KINDS }, shown.kind, (k) => { shown.kind = k; draw(); }), list] };
@@ -155,7 +187,7 @@ export function historyView() {
   const busiest = Math.max(1, ...days.map((d) => d.sessions.length));
   const byDay = Map.groupBy ? Map.groupBy([...all].sort((a, b) => b.endedAt.localeCompare(a.endedAt)), (s) => dayOf(s.endedAt))
     : [...all].sort((a, b) => b.endedAt.localeCompare(a.endedAt)).reduce((m, s) => m.set(dayOf(s.endedAt), [...(m.get(dayOf(s.endedAt)) ?? []), s]), new Map());
-  const marks = milestones(titles(), all).slice(0, 6);
+  const marks = milestones(titles().filter((t) => t.id !== DEMO), all).slice(0, 6);
   if (!all.length) return { title: "History", content: h("p", { class: "none" }, "Record a chapter and your reading days appear here.") };
   return { title: "History", content: [
     h("dl", { class: "sums" }, h("div", {}, h("dt", {}, "Last 7 days"), h("dd", {}, sums(week))), h("div", {}, h("dt", {}, "Last 30 days"), h("dd", {}, sums(month)))),

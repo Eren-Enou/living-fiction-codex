@@ -3,9 +3,9 @@
 
 import { answer, ask, codex, discuss } from "./codex.js";
 import { LARGE, extractionPrompt } from "./extraction.js";
-import { fold, place, readNumber } from "./model.js";
-import { journal, state } from "./store.js";
-import { TOPICS, aboutOf, discussionPrompt, entriesBy, question, sections } from "./talk.js";
+import { fold, newId, place, readNumber } from "./model.js";
+import { commit, journal, state } from "./store.js";
+import { TOPICS, aboutOf, discussionPrompt, entriesBy, followPrompt, question, sections } from "./talk.js";
 import { attempt, chips, draftAt, drafts, field, form, h, sheet, toast } from "./ui.js";
 
 export const talkLink = (id, discussion) => `#/talk/${encodeURIComponent(id)}${discussion ? `/${encodeURIComponent(discussion)}` : ""}`;
@@ -59,13 +59,13 @@ function preview(build) {
 // Asking
 
 export function askSheet(id, known, { topic, entry = null, follow = null, words = null, again = null }) {
-  const title = state.titles.get(id), { view, unit, at } = known, draft = follow || words !== null || entry ? { value: null, keep() {} } : draftAt(`talk:${id}:${topic}`, at, known.progress), now = { picked: draft.value?.picked ?? {}, about: entry };
+  const title = state.titles.get(id), { view, unit, at } = known, draft = follow || words !== null || entry ? { value: null, keep() {} } : draftAt(`talk:${id}:${topic}`, at, known.progress), now = { picked: draft.value?.picked ?? {}, about: entry, same: follow !== null };
   const text = h("textarea", { rows: 3, value: words ?? draft.value?.words ?? "", placeholder: (!follow && TOPICS[topic][2]) || "What do you want to ask?" }), list = h("datalist", { id: "talk-names" }, view.entries.map((e) => h("option", { value: e.name })));
   const about = h("input", { autocomplete: "off", autocapitalize: "words", list: "talk-names", value: entry?.name ?? draft.value?.about ?? "" }), parts = h("div", {});
   const names = new Map(view.entries.flatMap((e) => [...e.aliases.map((a) => [fold(a), e]), [fold(e.name), e]]));
   let chosen = [];
   const find = () => { now.about = names.get(fold(about.value.trim())) ?? null; };
-  const shown = preview(() => discussionPrompt({ title: title.title, author: title.author, unit, view, topic, words: text.value, about: now.about, parts: chosen }));
+  const shown = preview(() => now.same ? followPrompt({ title: title.title, unit, view, words: text.value }) : discussionPrompt({ title: title.title, author: title.author, unit, view, topic, words: text.value, about: now.about, parts: chosen }));
   const keep = () => draft.keep(text.value.trim() || about.value.trim() || Object.keys(now.picked).length ? { words: text.value, about: about.value, picked: now.picked } : null);
   const open = new Set();
   const draw = () => {
@@ -86,9 +86,10 @@ export function askSheet(id, known, { topic, entry = null, follow = null, words 
   text.addEventListener("change", draw);
   about.addEventListener("change", draw);
   about.addEventListener("input", () => { if (names.has(fold(about.value.trim())) || !about.value.trim()) draw(); });
+  const aboutField = field("About (optional)", about), whole = h("div", { class: "stack", hidden: now.same }, ["character", "ties", "mysteries", "theories"].includes(topic) || entry ? aboutField : null, list, parts);
+  const chat = follow && h("div", { class: "field" }, h("span", { class: "label" }, "Where will you ask?"), chips("Where will you ask?", { same: "Same chat", fresh: "New chat" }, "same", (k) => { now.same = k === "same"; whole.hidden = now.same; shown.draw(); }));
   sheet(follow ? "Ask a follow-up" : TOPICS[topic][0], (close) => h("div", { class: "stack" },
-    field(TOPICS[topic][2] && !follow ? "Your question (optional)" : "Your question", text), ["character", "ties", "mysteries", "theories"].includes(topic) || entry ? field("About (optional)", about) : null, list,
-    parts, shown.element, h("p", { class: "hint" }, WARNING),
+    field(TOPICS[topic][2] && !follow ? "Your question (optional)" : "Your question", text), keepQuestion(topic, text), chat, whole, shown.element, h("p", { class: "hint" }, WARNING),
     handOver(() => shown.text(), () => {
       find();
       if (!question(topic, text.value, now.about) || (follow && !text.value.trim())) throw new Error("Write what you want to ask.");
@@ -96,7 +97,21 @@ export function askSheet(id, known, { topic, entry = null, follow = null, words 
     }, (made) => { close(); location.hash = talkLink(id, made); })), () => text.value.trim() !== "" || shown.changed());
 }
 
-const isPrompt = (text) => /^I am reading “/.test(text.trim()) || (text.includes("JSON SCHEMA") && text.includes("KNOWN SO FAR"));
+// A question can be kept, to ask it again at any time and about any story.
+export const presets = () => [...state.presets.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+function keepQuestion(topic, text) {
+  const mine = () => presets().find((p) => p.text === text.value.trim()), hint = h("small", {}), button = h("button", { type: "button", class: "text", onclick: () => attempt(async () => {
+    const old = mine(), stamp = new Date().toISOString();
+    if (old) await commit({}, { presets: [old.id] }); else await commit({ presets: [{ id: newId(), topic, text: text.value.trim(), createdAt: stamp, updatedAt: stamp }] });
+    draw();
+  }) });
+  const draw = () => { button.hidden = !text.value.trim() || text.value.length > 4000; const old = mine(); button.textContent = old ? "Forget this question" : "Keep this question"; hint.hidden = button.hidden; hint.textContent = old ? "Kept. It is offered for every story." : ""; };
+  text.addEventListener("input", draw);
+  draw();
+  return h("div", { class: "keep" }, button, hint);
+}
+
+const isPrompt = (text) => /^(I am reading|Going on about) “/.test(text.trim()) || (text.includes("JSON SCHEMA") && text.includes("KNOWN SO FAR"));
 
 // A box to paste into, with a button that does it. iOS then asks once whether to allow it.
 function pasteBox(key, label, value = "") {
@@ -113,11 +128,28 @@ const pointField = (known, value) => {
   return { element: (label, hint) => field(label, input, hint), read: () => { const n = readNumber(input.value); if (n === undefined || n === null || n > known.progress) throw new Error(`Choose a ${known.unit} you have already read, up to ${known.progress.toLocaleString()}.`); return n; } };
 };
 
+const COPIED = "That is the text you copied from here. Copy the assistant's answer instead.";
+// Straight from a tap, since iOS asks then whether to allow it. Gives "" where it is refused.
+const clip = async () => { try { return (await navigator.clipboard.readText()).trim(); } catch { return ""; } };
+
+// One tap: what was copied from the assistant is saved. Where that cannot work, the panel opens instead.
+export const pasteAnswer = (id, known, d) => attempt(async () => {
+  const got = await clip();
+  if (!got || isPrompt(got) || drafts.get(`reply:${d.id}`)) { answerSheet(id, known, d); if (got && isPrompt(got)) toast(COPIED); return; }
+  toast("Saved.", "Undo", (await discuss(id, { id: d.id, body: got })).undo);
+});
+export const pasteSuggestions = (id, batch) => attempt(async () => {
+  const got = await clip();
+  if (!got || isPrompt(got) || drafts.get(`answer:${batch.id}`)) { suggestionsSheet(id, batch); if (got && isPrompt(got)) toast(COPIED); return; }
+  try { ignoredParts(await answer(id, batch.id, got)); } catch (problem) { drafts.set(`answer:${batch.id}`, got); suggestionsSheet(id, batch, problem); }
+});
+const ignoredParts = (ignored) => { if (ignored.length) toast("Some parts of the answer were not understood and were left out."); };
+
 export function answerSheet(id, known, d) {
   const box = pasteBox(`reply:${d.id}`, "The answer", d.body), point = pointField(known, d.at);
   sheet(d.body ? "Edit the answer" : "Paste the answer", (close) => form("Save", async () => {
     if (!box.area.value.trim()) throw new Error("Paste the answer first.");
-    if (isPrompt(box.area.value)) throw new Error("That is the text you copied from here. Copy the assistant's answer instead.");
+    if (isPrompt(box.area.value)) throw new Error(COPIED);
     const { undo } = await discuss(id, { id: d.id, body: box.area.value.trim(), at: point.read() });
     box.done(); close(); toast("Saved.", "Undo", undo);
   }, box.elements, known.progress > d.at && point.element(`Belongs to ${known.unit}`, "Move it up if the talk went on to something you read later. Earlier points will not show it.")), () => box.area.value.trim() !== d.body);
@@ -157,18 +189,19 @@ export function suggestSheet(id, known, batch = null) {
     }, (made) => { close(); location.hash = reviewLink(id, made); })), () => text.value.trim() !== (batch?.material ?? ""));
 }
 
-export function suggestionsSheet(id, batch) {
-  const box = pasteBox(`answer:${batch.id}`, "The assistant's answer"), problems = h("ul", { class: "bullets" });
+export function suggestionsSheet(id, batch, failed = null) {
+  const box = pasteBox(`answer:${batch.id}`, "The assistant's answer"), problems = h("ul", { class: "bullets" }), first = failed && h("p", { class: "error", role: "alert" }, failed.message);
+  const why = (problem) => { first?.remove(); problems.replaceChildren(...(problem.details ?? []).slice(0, 12).map((d) => h("li", {}, d))); };
+  if (failed) problems.replaceChildren(...(failed.details ?? []).slice(0, 12).map((d) => h("li", {}, d)));
   sheet("Paste the answer", (close) => form("Check it", async () => {
     problems.replaceChildren();
     if (!box.area.value.trim()) throw new Error("Paste the answer first.");
-    if (isPrompt(box.area.value)) throw new Error("That is the text you copied from here. Copy the assistant's answer instead.");
+    if (isPrompt(box.area.value)) throw new Error(COPIED);
     try {
       const ignored = await answer(id, batch.id, box.area.value);
-      box.done(); close();
-      if (ignored.length) toast("Some parts of the answer were not understood and were left out.");
-    } catch (problem) { problems.replaceChildren(...(problem.details ?? []).slice(0, 12).map((d) => h("li", {}, d))); throw problem; }
-  }, h("p", {}, "Copy the whole answer. Nothing goes into the codex until you accept it."), box.elements, problems), () => box.area.value.trim() !== "");
+      box.done(); close(); ignoredParts(ignored);
+    } catch (problem) { why(problem); throw problem; }
+  }, h("p", {}, "Copy the whole answer. Nothing goes into the codex until you accept it."), box.elements, first, problems), () => box.area.value.trim() !== "");
 }
 
 export const follow = (id, known, d) => askSheet(id, known, { topic: d.topic, follow: d.id, entry: aboutOf(known.view, d) ?? null, words: "" });

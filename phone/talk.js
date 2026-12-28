@@ -26,7 +26,7 @@ export const question = (topic, words, about) => words.trim() || (about ? `${TOP
 const doubt = (a) => (a.basis === "interpretation" ? " (my reading)" : a.basis === "theory" ? " (my theory)" : a.status !== "verified" ? " (not checked)" : "") + (a.conflicts_with.length ? " (accounts conflict)" : "");
 const SILENT = ["description", "detail", "theory"];
 // A record in a full sentence, for a reader who sees nothing else.
-function line(view, a) {
+export function line(view, a) {
   const name = view.entries.find((e) => e.id === a.subject).name;
   if (a.kind === "name") return a.value === name ? `First met or named: ${name}` : `${name} is also called ${a.value}`;
   if (a.kind !== "fact") return `${sentence(view, a)}${doubt(a)}`;
@@ -88,6 +88,12 @@ NO SPOILERS
   for (const s of parts) { const chosen = s.items.filter((i) => i.on); if (chosen.length) out.push(`${TITLES[s.key]}\n${chosen.map((i) => i.text).join("\n")}`); }
   out.push(`WHAT I WANT TO TALK ABOUT\n${question(topic, words, about)}`);
   return `${out.join("\n\n")}\n`;
+}
+
+// Going on in the same chat, where the assistant has read the rest already. The place is said again, since it may have moved.
+export function followPrompt({ title, unit, view, words }) {
+  const where = view.chapter === 0 ? "I have not started it" : `I have read up to ${UNITS[unit][0]} ${view.chapter} and no further`;
+  return `Going on about “${title}”. ${where}. Still no spoilers: do not reveal, hint at, confirm or deny anything that comes later.\n\n${words.trim()}\n`;
 }
 
 // A discussion is waiting from the moment its prompt is copied until an answer is pasted.

@@ -6,8 +6,9 @@ const win = () => frame.contentWindow, doc = () => frame.contentDocument;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (ok, what) => { if (!ok) throw new Error(what); log.push(what); };
 async function until(find, what) {
-  for (let i = 0; i < 200; i++) { try { const v = find(); if (v) return v; } catch { /* Still loading. */ } await pause(25); }
-  throw new Error(`Never happened: ${what}. The screen says: ${doc()?.body?.innerText.slice(0, 300)}`);
+  const told = [];
+  for (let i = 0; i < 200; i++) { const now = doc()?.getElementById("toast")?.innerText; if (now && now !== told.at(-1)) told.push(now); try { const v = find(); if (v) return v; } catch { /* Still loading. */ } await pause(25); }
+  throw new Error(`Never happened: ${what}. The screen says: ${(doc()?.querySelector("dialog[open]") ?? doc()?.body)?.innerText.slice(0, 400)} Messages: ${told.join(" | ")}`);
 }
 const named = (el) => (el.getAttribute("aria-label") ?? el.textContent).trim();
 const pick = (selector, name) => {
@@ -47,8 +48,13 @@ function noFuture(limit, where) {
 }
 
 function layout(where) {
+  for (const el of doc().querySelectorAll("button")) if (win().getComputedStyle(el).textAlign === "left" && el.firstElementChild?.getClientRects().length) {
+    const inside = el.firstElementChild.getBoundingClientRect().left - el.getBoundingClientRect().left - parseFloat(win().getComputedStyle(el).paddingLeft);
+    if (inside > 3) throw new Error(`${where}: "${named(el).slice(0, 40)}" is not at the left (${inside})`);
+  }
   const root = doc().documentElement, wide = root.clientWidth;
-  check(root.scrollWidth <= wide, `${where}: nothing is wider than the screen (${root.scrollWidth})`);
+  const over = root.scrollWidth > wide && [...doc().querySelectorAll("main *, nav *, header *")].filter((e) => e.getBoundingClientRect().right > wide + 1 && !e.closest(".chips")).map((e) => `${e.tagName}.${e.className} ${named(e).slice(0, 20)}`).slice(0, 4);
+  check(!over, `${where}: nothing is wider than the screen (${root.scrollWidth}: ${over})`);
   for (const el of doc().querySelectorAll("button, select, input, textarea, .tabs a, a.round, a.button, .rows a")) {
     const box = el.getBoundingClientRect(), target = el.type === "checkbox" ? el.closest("label").getBoundingClientRect() : box;
     if (!box.width || el.classList.contains("sr")) continue;
@@ -132,12 +138,12 @@ const runs = {
       await load();
       check(doc().documentElement.dataset.theme === theme, `${theme} theme is applied`);
       const title = await until(() => doc().querySelector(".lead-top"), "a title").then((a) => a.getAttribute("href"));
-      for (const hash of ["#/", "#/library", "#/journal", "#/history", "#/settings", title]) {
+      for (const hash of ["#/", "#/library", "#/journal", "#/history", "#/settings", "#/guide", title]) {
         go(hash); await until(() => doc().querySelector("main").children.length, hash); await pause(40);
         layout(`${width} ${theme} ${hash.slice(0, 9)}`);
       }
       go("#/");
-      for (const name of ["Add a title", "Write", "Change position"]) {
+      for (const name of ["Add a title", "Write", "Change position", "Recap", "Discuss"]) {
         await tap(name); await until(() => doc().querySelector("dialog[open]"), name); await pause(260);
         const d = doc().querySelector("dialog");
         check(d.scrollWidth <= d.clientWidth, `${width} ${name}: the panel fits`);
@@ -146,6 +152,89 @@ const runs = {
       }
     }
     localStorage.removeItem("theme");
+  },
+  // iOS text sizes: the largest one the app follows.
+  async bigtext() {
+    await load(); Object.assign(frame, { width: 320, height: 568 }); const title = (await until(() => doc().querySelector(".lead-top"), "a title")).getAttribute("href");
+    doc().documentElement.style.fontSize = "23px";
+    for (const hash of ["#/", "#/library", "#/journal", "#/history", "#/settings", "#/guide", title, title.replace("title", "codex"), title.replace("title", "talk")]) { go(hash); await until(() => doc().querySelector("main").children.length, hash); await pause(80); layout(`large text ${hash.slice(0, 9)}`); }
+    go("#/"); for (const name of ["Add a title", "Write", "Change position", "Recap", "Discuss"]) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); await pause(260); const d = doc().querySelector("dialog"); check(d.scrollWidth <= d.clientWidth, `large text ${name}: the panel fits`); layout(`large text ${name}`); await tap("Close"); await closed(); }
+  },
+  // Someone new: the guide, the demo, and a story hundreds of chapters in.
+  async newcomer() {
+    await load(); clipboard(); await sees("Keep your place"); await tap("How it works"); for (const part of ["Beside the place you read", "hundreds of chapters", "without spoilers", "assistant", "Import a file"]) await sees(part);
+    await tap("Try a demo story"); await sees("made-up story"); await position(6);
+    await tap("Codex"); await sees("Corin Vale"); await tap("All"); check(!doc().body.innerText.includes("Drowned Shrine"), "the demo keeps its secrets"); await tap("Back"); await position(6);
+    for (const n of [7, 8]) { await tap(`Finished chapter ${n}`); await position(n); }
+    await tap("Codex"); await tap("All"); await sees("Drowned Shrine"); log.push("and tells them as the reader goes on");
+    go("#/history"); await sees("Record a chapter and your reading days"); go("#/journal"); await sees("gather here"); go("#/settings"); await sees("Nothing has changed since");
+    log.push("the demo is not counted as reading");
+    go("#/"); await sees("Demo"); await sees("2 suggestions to decide"); go("#/library"); await sees("All 0");
+    let file; const make = win().URL.createObjectURL; win().URL.createObjectURL = (blob) => { file = blob; return make.call(win().URL, blob); };
+    go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await sees("can be read back"); await tap("Save as a file"); await until(() => file, "a file"); check(!(await file.text()).includes("demo"), "nor is it in an exported file"); await tap("Close"); await closed();
+    go("#/library"); await tap("Add a title"); await fill("Title", "Nine Hundred Steps"); await fill("Last chapter finished", "412"); await fill("Link", "example.com/steps"); pick("dialog button[type=submit]", "Add").click(); await closed(); await position(412);
+    go("#/history"); await sees("Record a chapter and your reading days"); log.push("earlier chapters are not counted as reading today");
+    go("#/"); await position(412); check(doc().querySelector(".lead a[target]").href === "https://example.com/steps", "the reader's own story leads, with a link to go on reading");
+    await tap("Add a title"); await fill("Title", "nine hundred steps"); await sees("You already have Nine Hundred Steps"); await tap("Close"); await closed();
+    await tap("Recap"); await sees("have not written anything down"); await tap("Close"); await closed();
+    await tap("Write"); (await until(() => doc().querySelector("dialog textarea"), "the editor")).value = "The stair counts back"; doc().querySelector("dialog textarea").dispatchEvent(new (win().Event)("input", { bubbles: true })); await tap("Save"); await closed(); await sees("The stair counts back");
+    await tap("Recap"); await sees("What you wrote last"); await tap("Ask an assistant"); await until(() => labelled("Your question"), "the panel for asking"); await fill("Your question", "Who is climbing?"); await tap("Keep this question"); await sees("offered for every story"); await tap("Copy"); await sees("The text is copied");
+    go("#/"); await sees("Waiting for you"); await sees("Who is climbing?");
+    go("#/title/demo"); await sees("made-up story"); await tap("Discuss"); await sees("Questions you kept"); await tap("Who is climbing?"); await until(() => doc().querySelector("dialog textarea")?.value === "Who is climbing?", "the kept question"); await tap("Forget this question"); await tap("Close"); await closed(); await until(() => !doc().body.innerText.includes("Questions you kept"), "it being forgotten");
+    go("#/settings"); await tap("Remove the demo story"); await sees("demo is gone"); go("#/library"); await sees("Nine Hundred Steps"); check(!doc().body.innerText.includes("Lantern Road"), "the demo can be removed");
+    await load(); go("#/settings"); await sees("Version 1.0.0"); await sees("Try a demo story");
+  },
+  // Taking things back: an import that replaced something, a deletion, and a step further than was read.
+  async recovery() {
+    await load(); await tap("Add your first title"); await fill("Title", "Two Copies"); await fill("Last chapter finished", "5"); pick("dialog button[type=submit]", "Add").click(); await closed(); await position(5);
+    await tap("Write"); (await until(() => doc().querySelector("dialog textarea"), "the editor")).value = "words from here"; doc().querySelector("dialog textarea").dispatchEvent(new (win().Event)("input", { bubbles: true })); await tap("Save"); await closed(); await sees("words from here");
+    let blob; const make = win().URL.createObjectURL; win().URL.createObjectURL = (b) => { blob = b; return make.call(win().URL, b); };
+    go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await tap("Save as a file"); await until(() => blob, "a file"); await tap("Close"); await closed();
+    const text = await blob.text(), changed = (change) => { const f = JSON.parse(text); change(f); return JSON.stringify(f); };
+    await choose(changed((f) => { f.journal[0].body = "older words"; f.journal[0].updatedAt = "2020-01-01T00:00:00.000Z"; })); await sees("1 older than yours, not used"); check(!pick("button", "Import"), "an older version replaces nothing"); await tap("Close"); await closed();
+    const later = "2099-01-01T00:00:00.000Z", once = new Date(Date.now() - 60000).toISOString(), newer = changed((f) => { f.journal[0].body = "words from elsewhere"; f.journal[0].updatedAt = later; f.discussions.push({ id: "d5", titleId: f.titles[0].id, unit: "chapter", at: 5, kind: "exchange", topic: "open", question: "Asked at five?", body: "", entry_id: null, parent: null, createdAt: once, updatedAt: once }, { id: "d9", titleId: f.titles[0].id, unit: "chapter", at: 9, kind: "exchange", topic: "open", question: "Asked at nine?", body: "", entry_id: null, parent: null, createdAt: once, updatedAt: once }); });
+    await choose(newer); await sees("1 newer than yours, replacing them"); await tap("Import 3"); await closed(); go("#/journal"); await sees("words from elsewhere"); await tap("Undo"); await sees("words from here"); check(!doc().body.innerText.includes("elsewhere"), "undoing an import brings back what it replaced");
+    await choose(text); await sees("Everything in this file is already here"); await tap("Close"); await closed(); log.push("and leaves no other trace");
+    await choose(newer); await tap("Import 3"); await closed(); go("#/"); await sees("Asked at five?"); check(!doc().body.innerText.includes("Asked at nine?"), "what was asked further on is not mentioned");
+    await tap("Change position"); (await until(() => doc().querySelector("dialog input"), "the position")).value = "4"; await tap("Save"); await closed(); await position(4); await until(() => !doc().body.innerText.includes("Asked at five?"), "it leaving with the step back"); await tap("Undo"); await position(5); await sees("Asked at five?");
+    await tap("Two Copies"); await tap("Edit"); await tap("Delete this title"); await tap("Delete"); await until(() => win().location.hash === "#/library", "it being deleted"); await tap("Undo"); await sees("Two Copies");
+    await choose(newer); await sees("Everything in this file is already here"); check(!doc().body.innerText.includes("deleted here"), "a deletion taken back is forgotten"); await tap("Close"); await closed();
+    await load(); go("#/library"); await sees("Two Copies"); go("#/journal"); await sees("words from elsewhere");
+    const again = win().URL.createObjectURL; blob = null; win().URL.createObjectURL = (b) => { blob = b; return again.call(win().URL, b); };
+    go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await tap("Save as a file"); await until(() => blob, "a file"); await tap("I have the file"); await closed(); check(!JSON.parse(await blob.text()).deleted.length, "nor does it leave in a file");
+    await sees("Nothing has changed since"); await tap("Try a demo story"); await sees("made-up story"); await tap("Finished chapter 7"); await position(7); go("#/settings"); await sees("Nothing has changed since"); log.push("trying the demo asks for no new export");
+  },
+  // Storage that fails: nothing is half saved, and the reader is told.
+  async trouble() {
+    await load(); await tap("Add your first title"); await fill("Title", "Full Phone"); await fill("Last chapter finished", "5"); pick("dialog button[type=submit]", "Add").click(); await closed(); await position(5);
+    let store, put; const full = (nth) => { let n = 0; store = win().IDBObjectStore.prototype; put = store.put; store.put = function (...a) { if (++n >= nth) { this.transaction.abort(); throw new (win().DOMException)("full", "QuotaExceededError"); } return put.apply(this, a); }; };
+    for (const nth of [1, 2, 3]) { full(nth); await tap("Finished chapter 6"); await sees("out of space"); check(doc().querySelector(".position b").textContent === "5", `write ${nth} failing changes nothing on screen`); store.put = put; await load(); await position(5); }
+    await tap("Write"); (await until(() => doc().querySelector("dialog textarea"), "the editor")).value = "Do not lose this"; doc().querySelector("dialog textarea").dispatchEvent(new (win().Event)("input", { bubbles: true })); full(1); await tap("Save"); await sees("out of space"); check(doc().querySelector("dialog textarea").value === "Do not lose this", "what was typed stays"); store.put = put; await tap("Save"); await closed(); await sees("Do not lose this");
+    await tap("Finished chapter 6"); await position(6); await tap("Full Phone"); await tap("Edit"); await fill("Title", "Fuller Phone"); await tap("Save"); await closed(); await sees("Fuller Phone"); await tap("Undo"); await position(5); await sees("Fuller Phone"); log.push("undoing a chapter keeps an edit made after it");
+    await new Promise((done) => { indexedDB.open("codex-phone").onsuccess = (e) => { const db = e.target.result, tx = db.transaction("titles", "readwrite"), all = tx.objectStore("titles").getAll(); all.onsuccess = () => tx.objectStore("titles").put({ ...all.result[0], position: null }); tx.oncomplete = () => { db.close(); done(); }; }; });
+    await load(); await sees("could not be shown"); await tap("Open Settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await sees("This file has a fault"); log.push("a fault in one screen leaves the others open");
+  },
+  // Years of reading. Times are for this computer, and the limits only catch something going badly wrong.
+  async large() {
+    const world = await (await fetch("/test/world.json")).json(); await load(); await choose(JSON.stringify(world)); await sees("read to chapter"); await tap("Import"); await closed();
+    const last = world.fiction.current_chapter, id = decodeURIComponent(win().location.hash.split("/")[2]), stamp = (n) => new Date(Date.UTC(2020, 0, 1) + n * 3_600_000).toISOString(), p = (chapter) => ({ volume: null, chapter, page: null }), many = (n, make) => Array.from({ length: n }, (_, i) => make(i)), t = (i) => (i % 5 ? `t${i % 300}` : id), words = "The lamp went out and nobody asked why. ".repeat(12);
+    const puts = { titles: many(300, (i) => ({ id: `t${i}`, title: `Story number ${i}`, author: "Someone", format: "serial", status: i % 10 ? "completed" : "reading", ongoing: true, unit: "chapter", length: null, position: p(400), link: "", cover: "", createdAt: stamp(i), startedAt: null, finishedAt: null, updatedAt: stamp(i) })),
+      sessions: many(20000, (i) => ({ id: `s${i}`, titleId: `t${i % 300}`, unit: "chapter", from: p(i % 300), to: p(i % 300 + 2), startedAt: stamp(i), endedAt: stamp(i), updatedAt: stamp(i) })),
+      journal: many(5000, (i) => ({ id: `j${i}`, titleId: `t${i % 300}`, kind: "thought", body: `${i} ${words}`, position: p(i % 400), unit: "chapter", rating: null, outcome: null, createdAt: stamp(i), updatedAt: stamp(i) })),
+      discussions: many(2000, (i) => ({ id: `d${i}`, titleId: t(i), unit: "chapter", at: i % Math.min(400, last), kind: "exchange", topic: "theories", question: `Question ${i}?`, body: words.repeat(6), entry_id: null, parent: null, createdAt: stamp(i), updatedAt: stamp(i) })) };
+    await new Promise((done, failed) => { indexedDB.open("codex-phone").onsuccess = (e) => { const db = e.target.result, tx = db.transaction(Object.keys(puts), "readwrite"); for (const [s, rs] of Object.entries(puts)) for (const r of rs) tx.objectStore(s).put(r); tx.oncomplete = () => { db.close(); done(); }; tx.onerror = failed; }; });
+    const time = async (what, work, most = 3000) => { const from = performance.now(); await work(); const ms = Math.round(performance.now() - from); log.push(`${what}: ${ms} ms`); if (ms > most) throw new Error(`${what} takes ${ms} ms`); }, main = (test) => until(() => test(doc().querySelector("main")), "a screen"), link = encodeURIComponent(id);
+    await load(); await main((m) => m.querySelector(".lead"));  // The browser is still busy with the writes above.
+    await time("Open the app", async () => { await load(); await main((m) => m.querySelector(".lead")); });
+    await time("Finish a chapter", async () => { const n = doc().querySelector(".position b").textContent; pick("button", "Finished").click(); await until(() => doc().querySelector(".position b").textContent !== n, "the next chapter"); });
+    for (const [what, hash, test] of [["Library", "#/library", (m) => m.querySelectorAll(".rows li").length > 300], ["Journal", "#/journal", (m) => m.querySelectorAll(".entry").length], ["History", "#/history", (m) => m.querySelector(".calendar")], ["Title with a large codex", `#/title/${link}`, (m) => m.querySelector(".hero")], ["Codex, first time", `#/codex/${link}`, (m) => m.querySelector(".when")],
+      ["One chapter back", null, (m) => m.querySelector(".when.past")], ["Discussions", `#/talk/${link}`, (m) => m.querySelector(".topics")]]) await time(what, async () => { if (hash) go(hash); else await tap("One chapter back"); await main(test); });
+    await tap("Now"); await time("Panel for asking", async () => { await tap("Refresh my memory"); await until(() => doc().querySelector("dialog details textarea").value, "the text"); }); await tap("Close"); await closed();
+    go("#/settings"); await time("Export and check", async () => { (await until(() => pick("main button", "Export"), "Export")).click(); await sees("can be read back"); }, 6000);
+    let file; const make = win().URL.createObjectURL; win().URL.createObjectURL = (blob) => { file = blob; return make.call(win().URL, blob); }; await tap("Save as a file"); await until(() => file, "a file"); await tap("Close"); await closed(); log.push(`File: ${(file.size / 1e6).toFixed(1)} MB`);
+    const text = await file.text(); await time("Compare the file with what is here", async () => { await choose(text); await sees("already here"); }, 6000); await tap("Close"); await closed();
+    await new Promise((done) => { indexedDB.open("codex-phone").onsuccess = (e) => { const db = e.target.result, tx = db.transaction([...db.objectStoreNames], "readwrite"); for (const s of db.objectStoreNames) tx.objectStore(s).clear(); tx.oncomplete = () => { db.close(); done(); }; }; });
+    await load(); await sees("Keep your place"); await choose(text); await sees("301 new"); await time("Restore everything", async () => { await tap("Import "); await closed(); }, 10000); go("#/library"); await sees("Story number 299");
   },
   async offline() {
     check(!(await fetch("/app/app.js").then((r) => r.ok, () => false)), "the server is out of reach");
@@ -169,7 +258,10 @@ const runs = {
     go("#/library"); await tap("The Glass Orchard"); await tap("Edit"); await tap("Delete this title"); await tap("Delete");
     await until(() => win().location.hash === "#/library" && !doc().querySelector(".rows").textContent.includes("Glass"), "the title going away");
     await choose(text.slice(0, -20)); await sees("cut short");
-    await choose(text); await sees("Titles: 1 new, 1 already here"); await tap("Import 3"); await closed();
+    await choose(text); await sees("what you deleted here: 1 title, 1 reading session, 1 journal entry"); check(!pick("button", "Import"), "what was deleted does not come back unasked");
+    await tap("Bring back"); await sees("Titles: 1 new, 1 already here"); await tap("Import 3"); await closed();
+    await tap("Undo"); go("#/library"); await until(() => doc().querySelector(".rows") && !doc().querySelector(".rows").textContent.includes("Glass"), "the import being undone");
+    await choose(text); await tap("Bring back"); await tap("Import 3"); await closed();
     go("#/library"); await sees("The Glass Orchard");
     await choose(text); await sees("Everything in this file is already here"); await tap("Close"); await closed();
     log.push("a deleted title comes back whole from the file, once");
@@ -272,26 +364,28 @@ const runs = {
     // iOS closes the app while the reader is with the assistant.
     frame.src = "about:blank"; await pause(50); frame.src = "/app/"; await sees("Paste the answer");
     check(win().location.hash === asked, "the app opens where the reader left it"); clipboard();
-    await tap("Paste the answer"); pasted = copied; await paste(); await tap("Save"); await sees("Copy the assistant's answer instead");
-    doc().querySelector("dialog textarea").value = ""; pasted = "It <b>could</b> be the lantern zq7z."; await paste(); await tap("Save"); await closed(); await sees("It <b>could</b> be");
+    pasted = copied; await tap("Paste the answer"); await sees("Copy the assistant's answer instead"); await paste(); await tap("Save"); await sees("Copy the assistant's answer instead"); await tap("Close"); await closed();
+    await load(); clipboard(); pasted = "It <b>could</b> be the lantern zq7z."; await tap("Paste by hand"); await until(() => doc().querySelector("dialog textarea").value === copied, "the pasted text coming back"); await fill("The answer", ""); await tap("Close"); await closed();
+    await tap("Paste the answer"); await sees("It <b>could</b> be"); check(!doc().querySelector("dialog"), "one tap saves an answer");
+    await tap("Undo"); await sees("Paste the answer"); await tap("Paste the answer"); await sees("It <b>could</b> be");
     await tap("Add thoughts"); await fill("Thoughts", "I doubt it zq7z"); await tap("Save"); await closed(); await sees("I doubt it");
     go(home); await sees("Saved"); await tap("One chapter back"); await until(() => doc().querySelector(".point").textContent.includes("Ch. 6"), "chapter 6"); noFuture(6, "The discussions"); check(![...doc().querySelectorAll("main h2")].some((x) => /Saved|Carry on/.test(x.textContent)), "a discussion is not there before it happened");
     go(asked); await sees("no such discussion at Ch. 6"); noFuture(6, "The discussion"); go(titlePage); await position(7); go(asked); await sees("I doubt it");
-    await tap("Follow up"); await fill("Your question", "And the bridge?"); check(doc().querySelector("dialog details textarea").value.includes("I asked: Is it about zq7z?"), "a follow-up takes the discussion along"); await tap("Close"); await closed();
+    await tap("Follow up"); await fill("Your question", "And the bridge?"); check(/^Going on about “The Lantern Road”. I have read up to chapter 7 and no further/.test(doc().querySelector("dialog details textarea").value) && !doc().querySelector("dialog details textarea").value.includes("I asked"), "in the same chat only the question goes along"); noFuture(7, "The follow-up"); await tap("New chat"); check(doc().querySelector("dialog details textarea").value.includes("I asked: Is it about zq7z?"), "a follow-up takes the discussion along"); await tap("Close"); await closed();
 
     await until(() => win().navigator.serviceWorker.controller, "the app being kept for offline use");
   },
   async suggestions() {
     const { titlePage, home } = await workspace();
     await tap("Something else"); await fill("Your question", "Why the lantern?"); await tap("Copy"); await sees("The text is copied"); const asked = win().location.hash;
-    await tap("Paste the answer"); pasted = "Nobody can say yet."; await paste(); await tap("Save"); await closed(); await sees("Nobody can say yet");
+    pasted = "Nobody can say yet."; await tap("Paste the answer"); await sees("Nobody can say yet");
     // From a summary to the codex, by way of the reader's decisions.
     go(home); await tap("Find things to record"); await tap("Copy"); await sees("Write a few words");
     await fill("Summary", "Wren met Tamsin, a smith, at the bridge."); await tap("Copy"); await sees("Paste the answer"); const waiting = win().location.hash;
     check(copied.includes("JSON SCHEMA") && copied.includes("Wren met Tamsin"), "the request is copied");
     const answer = (more) => JSON.stringify({ format: "codex-proposals", version: 1, fiction: "The Lantern Road", chapter: 7, entities: [{ key: "tamsin", kind: "character", name: "Tamsin", description: "A smith" }, { key: "ghost", kind: "character", name: "Pale Man", description: "Unsure" }],
       relationships: [{ from: "tamsin", label: "friend of", to: "Wren Ashdown zq1z", basis: "narrative", quote: "met at the bridge" }], facts: [{ entry: "Tamsin", label: "secret", text: "Knows the road", basis: "theory" }], ...more });
-    await tap("Paste the answer"); pasted = answer({ facts: [{ entry: 99999, label: "x", text: "y", basis: "narrative" }] }); await paste(); await tap("Check it"); await sees("not known at this chapter");
+    pasted = answer({ facts: [{ entry: 99999, label: "x", text: "y", basis: "narrative" }] }); await tap("Paste the answer"); await sees("not known at this chapter"); await tap("Check it"); await sees("not known at this chapter");
     doc().querySelector("dialog textarea").value = ""; pasted = `Sure!\n\`\`\`json\n${answer()}\n\`\`\``; await paste(); await tap("Check it"); await closed(); await sees("Pale Man"); noFuture(7, "The suggestions");
     go(titlePage); await tap("Codex"); await tap("All"); check(!doc().querySelector("main").innerText.includes("Tamsin"), "suggestions are not in the codex before they are accepted");
     await load(); go(waiting); await tap("Reject Pale Man"); await until(() => !pick("button", "Reject Pale Man"), "it being rejected");
@@ -319,7 +413,7 @@ const runs = {
     // Everything goes out and comes back.
     go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); file = null; win().URL.createObjectURL = (blob) => { file = blob; return make.call(win().URL, blob); }; await tap("Save as a file"); await until(() => file, "a file"); const whole = await file.text(); await tap("I have the file"); await closed();
     go(titlePage); await tap("Edit"); await tap("Delete this title"); await tap("Delete"); await until(() => win().location.hash === "#/library", "it being deleted");
-    await choose(whole); await tap("Import "); await closed(); go(asked); await sees("Nobody can say yet"); go(waiting); await sees("Everything here is decided"); log.push("discussions and suggestions survive export, deletion and import");
+    await choose(whole); await tap("Bring back"); await tap("Import "); await closed(); go(asked); await sees("Nobody can say yet"); go(waiting); await sees("Everything here is decided"); log.push("discussions and suggestions survive export, deletion and import");
   },
   async companionoffline() {
     await load(); clipboard(); go("#/library"); await tap("The Lantern Road"); await tap("Finished chapter 8"); await position(8); await tap("Discuss");

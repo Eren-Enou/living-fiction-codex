@@ -7,7 +7,7 @@ import { UNITS, place } from "./model.js";
 import { state } from "./store.js";
 import { fileSheet } from "./settings.js";
 import { topicFor } from "./talk.js";
-import { askSheet, talkLink } from "./talksheets.js";
+import { askSheet, suggestSheet, talkLink } from "./talksheets.js";
 import { attempt, chips, h, icon, sheet, toast } from "./ui.js";
 
 // Looking back lasts while the reader stays in one codex. Opening it always starts from now.
@@ -71,7 +71,8 @@ function home(id, known, redraw) {
   if (!view.entries.length) {
     return [h("div", { class: "welcome" }, h("h2", {}, known.now ? "Nothing recorded yet" : "Nothing known yet at this point"),
       h("p", {}, "Write down who people are and what you learn. Each note is tied to where you are, so you can look back without spoilers."),
-      h("button", { class: "primary wide", onclick: () => recordSheet(id, known) }, "Record something"))];
+      h("button", { class: "primary wide", onclick: () => recordSheet(id, known) }, "Record something"),
+      known.now && known.at > 0 && h("button", { class: "wide", onclick: () => suggestSheet(id, known) }, "Start from a summary"))];
   }
   const present = Object.keys(ENTRY_KINDS).filter((k) => view.entries.some((e) => e.kind === k));
   if (!["overview", "all", ...present].includes(looking.kind)) looking.kind = "overview";

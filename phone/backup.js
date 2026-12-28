@@ -1,19 +1,22 @@
 // Files in and out. Everything read here is untrusted: it is checked field by field and rebuilt.
 
 import { ENTRY_KINDS, BASES, MODES } from "./knowledge.js";
-import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, fold, isPosition, webLink } from "./model.js";
+import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, fold, isPosition, reached, webLink } from "./model.js";
 import { Damaged, checkAdded, checkWorld } from "./worldfile.js";
 import { MAX_RECORDS, clean } from "./extraction.js";
 import { STATES } from "./review.js";
 import { TOPICS } from "./talk.js";
 import { holds } from "./transfer.js";
+import { DEMO } from "./demo.js";
 
-export const FORMAT = "codex-phone", VERSION = 3;  // 2 added `knowledge`, and `source` in a world. 3 added `discussions` and `batches`. Older ones are still read.
-export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge", "discussions", "batches"];
+export const FORMAT = "codex-phone", VERSION = 4;  // 2 added `knowledge`, and `source` in a world. 3 added `discussions` and `batches`, 4 `presets` and `deleted`. Older ones are still read.
+export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge", "discussions", "batches", "presets"];
+export const ALL = [...STORES, "deleted"];  // `deleted` holds which records were deleted and when: [{ id: "journal:…", deletedAt }].
 
 export const exportDocument = (records, now) => ({
   format: FORMAT, version: VERSION, exportedAt: now.toISOString(),
-  ...Object.fromEntries(STORES.map((s) => [s, records[s]])),
+  // The demo story is not the reader's own.
+  ...Object.fromEntries(ALL.map((s) => [s, records[s].filter((r) => (s === "titles" ? r.id : r.titleId) !== DEMO)])),
 });
 
 // { world } for a story from the desktop app, or { records } for a copy of a phone library.
@@ -24,11 +27,12 @@ export function readFile(text) {
     try { return { world: checkWorld(file) }; } catch (problem) { return damaged(problem); }
   }
   if (file?.format !== FORMAT) throw new Error("This is not a Codex file.");
-  if (![1, 2, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
+  if (![1, 2, 3, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
   if (file.version === 1) file.knowledge = [];
   if (file.version < 3) file.discussions = file.batches = [];
+  if (file.version < 4) file.presets = file.deleted = [];
   const out = {};
-  for (const store of STORES) {
+  for (const store of ALL) {
     if (!Array.isArray(file[store])) damaged(`its ${store} are missing`);
     out[store] = file[store].map((r, i) => {
       try { return CLEAN[store](object(r)); } catch (problem) { return damaged(`${store}, item ${i + 1}: ${problem.message}`); }
@@ -36,7 +40,7 @@ export function readFile(text) {
     if (new Set(out[store].map((r) => r.id)).size !== out[store].length) damaged(`${store} repeats a record`);
   }
   const ids = new Set(out.titles.map((t) => t.id));
-  for (const store of STORES.slice(1)) for (const r of out[store]) if (r.titleId !== null && !ids.has(r.titleId)) damaged(`its ${store} belong to no title`);
+  for (const store of STORES.slice(1)) for (const r of out[store]) if ((r.titleId ?? null) !== null && !ids.has(r.titleId)) damaged(`its ${store} belong to no title`);
   for (const id of ids) try { checkAdded(ofTitle(out.knowledge, id), ofTitle(out.worlds, id)[0]?.document); } catch (problem) { damaged(problem); }
   return { records: out };
 }
@@ -110,6 +114,8 @@ const CLEAN = {
         return { key, kind, data: clean(kind, i.data, at), state, made, also: i.also.map((id) => { need(typeof id === "string" && id && id.length <= 500, "also"); return id; }) };
       }), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
   },
+  presets: (r) => ({ id: name(r, "id"), topic: pick(r, "topic", TOPICS), text: text(r, "text", 4000), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") }),
+  deleted: (r) => { const id = text(r, "id", 600), at = id.indexOf(":"); need(STORES.includes(id.slice(0, at)) && id.length > at + 1, "id"); return { id, deletedAt: time(r, "deletedAt") }; },
 };
 
 export const worldId = (titleId) => `${titleId}-world`;
@@ -149,7 +155,8 @@ function unpack({ fiction, tables }, source, titleId) {
   return { title, sessions, journal };
 }
 
-const none = () => Object.fromEntries(STORES.map((s) => [s, []]));
+const none = () => Object.fromEntries(ALL.map((s) => [s, []]));
+const stones = (current) => new Map((current.deleted ?? []).map((d) => [d.id, d.deletedAt]));
 
 // What importing a desktop story would do here. `choice` answers the questions it raises:
 //   join      put it with the title of the same name (default), or beside it
@@ -161,12 +168,15 @@ export function planWorld(current, world, now, choice = {}) {
   const holder = current.worlds.find((w) => w.source === source || w.titleId === source)?.titleId ?? source;
   let title = current.titles.find((t) => t.id === holder);
   if (!title) {
-    const free = (t) => fold(t.title) === fold(world.fiction.title.trim()) && t.unit === "chapter" && !ofTitle(current.worlds, t.id).length && ["knowledge", "discussions", "batches"].every((s) => ofTitle(current[s], t.id).every((r) => r.unit === "chapter"));
+    const free = (t) => t.id !== DEMO && fold(t.title) === fold(world.fiction.title.trim()) && t.unit === "chapter" && !ofTitle(current.worlds, t.id).length && ["knowledge", "discussions", "batches"].every((s) => ofTitle(current[s], t.id).every((r) => r.unit === "chapter"));
     const alike = current.titles.find(free);
     if (alike) questions.join = true;
     if (alike && choice.join !== false) title = alike;
   }
-  const made = unpack(world, source, title?.id ?? source), record = { id: worldId(made.title.id), titleId: made.title.id, source, document: world, updatedAt: stamp };
+  const made = unpack(world, source, title?.id ?? source), gone = stones(current), left = (store, r) => !gone.has(`${store}:${r.id}`);
+  if (!made.journal.every((r) => left("journal", r))) notes.push("Notes you deleted on this phone stay deleted.");
+  made.journal = made.journal.filter((r) => left("journal", r)); made.sessions = made.sessions.filter((r) => left("sessions", r));
+  const record = { id: worldId(made.title.id), titleId: made.title.id, source, document: world, updatedAt: stamp };
   if (!title) return { title: made.title, isNew: true, puts: { ...puts, titles: [made.title], sessions: made.sessions, journal: made.journal, worlds: [record] }, questions, notes };
 
   const here = title.position.chapter ?? 0, there = world.fiction.current_chapter;
@@ -223,25 +233,31 @@ function anchored(added, old, next) {
 }
 
 // What importing a phone library would do. The newer version of a record wins, and nothing is ever removed.
-export function merge(current, incoming) {
-  const puts = none(), counts = Object.fromEntries(STORES.map((s) => [s, { added: 0, updated: 0, kept: 0 }])), notes = [];
-  const kept = new Set(), verdicts = new Map();
+// What was deleted here after the file's version was written stays deleted, unless choice.deleted is "back".
+export function merge(current, incoming, choice = {}) {
+  const puts = none(), counts = Object.fromEntries(STORES.map((s) => [s, { added: 0, updated: 0, older: 0, kept: 0, deleted: 0 }])), notes = [], gone = stones(current);
+  const kept = new Set(), verdicts = new Map(), lost = new Set(), here = new Set(current.titles.map((t) => t.id)), was = (store, r) => (gone.get(`${store}:${r.id}`) ?? "") >= r.updatedAt;
+  // How many notes wait in chapters the reader has not reached is not said.
+  const byId = new Map([...incoming.titles, ...current.titles].map((t) => [t.id, t])), tells = (store, r) => store !== "journal" || reached(r, byId.get(r.titleId));
+  for (const t of incoming.titles) if (!here.has(t.id) && was("titles", t)) lost.add(t.id);
   for (const store of STORES) {
     const mine = new Map(current[store].map((r) => [r.id, r]));
     for (const r of incoming[store]) {
       const old = mine.get(r.id);
-      verdicts.set(r, !old ? "added" : r.updatedAt > old.updatedAt && JSON.stringify(old) !== JSON.stringify(r) ? "updated" : "kept");
+      const same = old && JSON.stringify(old) === JSON.stringify(r), deleted = !old && (was(store, r) || lost.has(store === "titles" ? r.id : r.titleId));
+      if (deleted && tells(store, r)) counts[store].deleted++;
+      verdicts.set(r, !old ? (deleted && choice.deleted !== "back" ? "deleted" : "added") : same ? "kept" : r.updatedAt > old.updatedAt ? "updated" : "older");
     }
   }
   // Story records only make sense together. If the two sides do not fit, the ones here stay.
   for (const { id, title } of incoming.titles) {
-    const after = (store) => { const all = new Map(ofTitle(current[store], id).map((r) => [r.id, r])); for (const r of ofTitle(incoming[store], id)) if (verdicts.get(r) !== "kept") all.set(r.id, r); return [...all.values()]; };
+    const after = (store) => { const all = new Map(ofTitle(current[store], id).map((r) => [r.id, r])); for (const r of ofTitle(incoming[store], id)) if (["added", "updated"].includes(verdicts.get(r))) all.set(r.id, r); return [...all.values()]; };
     const held = ofTitle(current.worlds, id)[0]?.document, world = after("worlds")[0]?.document, added = after("knowledge");
     try {
       checkAdded(added, world);
       if (held && world !== held && !anchored(ofTitle(current.knowledge, id), held, world)) throw new Damaged("");
       const theirs = ofTitle(incoming.worlds, id)[0]?.document;
-      if (theirs && world !== theirs && !anchored(ofTitle(incoming.knowledge, id), theirs, world)) throw new Damaged("");
+      if (theirs && world && world !== theirs && !anchored(ofTitle(incoming.knowledge, id), theirs, world)) throw new Damaged("");
     } catch (problem) {
       if (!(problem instanceof Damaged)) throw problem;
       kept.add(id);
@@ -250,8 +266,12 @@ export function merge(current, incoming) {
   }
   for (const store of STORES) for (const r of incoming[store]) {
     const does = kept.has(r.titleId) && ["worlds", "knowledge", "batches"].includes(store) ? "kept" : verdicts.get(r);
-    if (does !== "kept") puts[store].push(r);
-    counts[store][does]++;
+    if (["added", "updated"].includes(does)) puts[store].push(r);
+    if (does !== "deleted" && tells(store, r)) counts[store][does]++;
   }
-  return { puts, counts, notes };
+  // Deletions travel too, for things that are not here. Then an even older file does not bring them back.
+  const present = new Set(STORES.flatMap((s) => [...current[s], ...puts[s]].map((r) => `${s}:${r.id}`))), still = (incoming.deleted ?? []).filter((d) => present.has(d.id)).length;
+  puts.deleted = (incoming.deleted ?? []).filter((d) => !present.has(d.id) && (gone.get(d.id) ?? "") < d.deletedAt);
+  if (still) notes.push(`${still === 1 ? "One thing that was" : `${still} things that were`} deleted where this file was made ${still === 1 ? "is" : "are"} still here, and ${still === 1 ? "stays" : "stay"}.`);
+  return { puts, counts, notes, questions: { deleted: STORES.some((s) => counts[s].deleted) } };
 }

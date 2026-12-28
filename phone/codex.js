@@ -5,6 +5,7 @@ import { checkWorld } from "./worldfile.js";
 import { compose, findEntry, gather, joining, look, redate, withdraw } from "./knowledge.js";
 import { Refused, clean, noHandles } from "./extraction.js";
 import { accept, check, indexOf, readAnswer, takeBack, withNeeds } from "./review.js";
+import { waiting } from "./talk.js";
 import { worldFor } from "./transfer.js";
 import { newId, place } from "./model.js";
 import { load, loadOne } from "./db.js";
@@ -27,6 +28,19 @@ async function open(titleId) {
   } catch { found.broken = true; }  // The reason could describe a chapter not reached yet.
   if (mine === turn) held = found;  // A slower, older read must not replace a newer one.
   return found;
+}
+
+// Answers and suggestions that wait for the reader in any story, newest first. Those from further on than the reader is
+// are left out, as everywhere. Says nothing about what a suggestion holds.
+const FORGOTTEN = 14 * 86_400_000;
+let waitingNow = null;
+onChange((changed) => { if (changed.some((s) => ["titles", "discussions", "batches"].includes(s))) waitingNow = null; });
+export function unfinished() {
+  return waitingNow ??= load(["discussions", "batches"]).then(({ discussions, batches }) => {
+    const here = (r) => { const t = state.titles.get(r.titleId); return t && r.at <= (t.position[r.unit] ?? 0); }, recent = (r) => Date.now() - new Date(r.updatedAt) < FORGOTTEN;
+    return [...batches.filter(here).map((b) => ({ b, left: b.items.filter((p) => p.state === "pending").length })).filter(({ b, left }) => left || (!b.items.length && recent(b))).map(({ b, left }) => ({ titleId: b.titleId, batch: b.id, left, at: b.updatedAt })),
+      ...discussions.filter((d) => here(d) && waiting(d) && recent(d)).map((d) => ({ titleId: d.titleId, discussion: d.id, question: d.question, at: d.updatedAt }))].sort((a, b) => b.at.localeCompare(a.at));
+  }).catch((problem) => { waitingNow = null; throw problem; });
 }
 
 export const prepare = async (titleId) => { await open(titleId); };

@@ -89,6 +89,7 @@ export const newEntry = (fields, now) => ({ id: newId(), titleId: null, kind: "t
 export function webLink(value) {
   const plain = value.trim();
   if (!plain) return "";
+  if (plain.length > 3000) throw new Error("That link is too long.");
   const full = /^[a-z][a-z0-9+.-]*:/i.test(plain) ? plain : `https://${plain}`;
   let url;
   try { url = new URL(full); } catch { throw new Error("That link is not a web address."); }
