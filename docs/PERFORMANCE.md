@@ -70,6 +70,8 @@ Edge on a desktop computer, as it is and with its processor slowed four times. *
 | Library | 43 | 242 |
 | Journal | 34 | 188 |
 | History | 89 | 461 |
+| What to read next (1.1.0 preview) | 61 | |
+| Your taste (1.1.0 preview) | 29 | |
 | Title with a large codex | 30 | 99 |
 | Codex, first time | 128 | 581 |
 | One chapter back | 29 | 163 |

@@ -7,6 +7,7 @@ import { codexView } from "./codexviews.js";
 import { reviewView, talkView } from "./talkviews.js";
 import { installed, settingsView } from "./settings.js";
 import { guideView } from "./guide.js";
+import { discoverView, tasteView } from "./discoverviews.js";
 import { VERSION, update } from "./about.js";
 
 const TABS = [["", "Reading", "now", nowView], ["library", "Library", "library", libraryView], ["journal", "Journal", "journal", journalView], ["history", "History", "history", historyView]];
@@ -33,7 +34,7 @@ function show() {
   const tab = TABS.find(([key]) => key === name);
   const moved = shown !== here;
   const of = decodeURIComponent(id ?? ""), part = entry && decodeURIComponent(entry), story = { title: titleView, codex: codexView, talk: talkView, review: reviewView };
-  const view = name === "title" ? titleView(of) : Object.hasOwn(story, name) ? story[name](of, part, draw, moved) : name === "settings" ? settingsView() : name === "guide" ? guideView() : (tab ?? TABS[0])[3](moved);
+  const view = name === "title" ? titleView(of) : Object.hasOwn(story, name) ? story[name](of, part, draw, moved) : name === "settings" ? settingsView() : name === "guide" ? guideView() : name === "discover" ? discoverView(moved) : name === "taste" ? tasteView() : (tab ?? TABS[0])[3](moved);
   if (view.waiting) { if (shown === null) main.replaceChildren(h("p", { class: "none", role: "status" }, "Opening…")); return; }  // It calls again when its records have been read.
   if (moved && shown !== null && !shown.startsWith("#/title/")) places.set(shown, scrollY);
   // Redrawing must not take the cursor out of a search box.
@@ -43,7 +44,7 @@ function show() {
   top.replaceChildren(view.back ? h("a", { class: "round", href: view.back, "aria-label": "Back", onclick: (e) => { if (history.state?.inside) { e.preventDefault(); history.back(); } } }, icon("back")) : "",
     h(view.title ? "h1" : "span", {}, view.title), ...(view.actions ?? []));
   main.replaceChildren(...[view.content].flat(Infinity).filter(Boolean));
-  const active = Object.hasOwn(story, name) ? "library" : ["settings", "guide"].includes(name) ? null : tab ? name : "";
+  const active = Object.hasOwn(story, name) || ["discover", "taste"].includes(name) ? "library" : ["settings", "guide"].includes(name) ? null : tab ? name : "";
   tabs.replaceChildren(...TABS.map(([key, label, picture]) => h("a", { href: `#/${key}`, "aria-current": key === active && "page" }, icon(picture), h("span", {}, label))));
   document.title = view.title ? `${view.title} · Codex` : "Codex";
   if (focused) main.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
@@ -93,7 +94,9 @@ function program() {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((registration) => {
     const offer = (worker) => { if (worker && navigator.serviceWorker.controller) { update.start = () => worker.postMessage("use-new-version"); toast("A new version is ready.", "Update", update.start); } };
     offer(registration.waiting);
-    registration.addEventListener("updatefound", () => { const worker = registration.installing; worker.addEventListener("statechange", () => { if (worker.state === "installed") offer(worker); }); });
+    const watch = (worker) => worker?.addEventListener("statechange", () => { if (worker.state === "installed") offer(worker); });
+    watch(registration.installing);  // The browser may have found it before this ran, and then says nothing more.
+    registration.addEventListener("updatefound", () => watch(registration.installing));
     document.addEventListener("visibilitychange", () => { if (!document.hidden) registration.update().catch(() => {}); });
   }).catch(() => {});  // Without it the app still works, but only with a connection.
 }

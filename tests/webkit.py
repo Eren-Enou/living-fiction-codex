@@ -117,6 +117,9 @@ class WebKit(WorldCase):
     def test_taking_things_back(self):
         self.walk("recovery")
 
+    def test_finding_the_next_story(self):
+        self.walk("discovery", "discoveryoffline", "discoverylayout")
+
     def test_storage_that_fails(self):
         self.walk("trouble")
 
@@ -132,6 +135,7 @@ class WebKit(WorldCase):
     def test_upgrades(self):
         self.walk("upgrade")
         self.walk("upgradesecond")
+        self.walk("upgradefourth")
 
 
 if __name__ == "__main__":

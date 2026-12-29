@@ -1,7 +1,7 @@
 // The screens. Each returns { title, content, actions, back }.
 
 import { FORMATS, KINDS, OUTCOMES, SORTS, STATUS, UNITS, ago, amount, arrange, at, calendar, caughtUp, dayOf, lastRead, matches, milestones, place, plural, remaining, share, step, totals } from "./model.js";
-import { changeStatus, journal, moveTo, sessions, state, titles } from "./store.js";
+import { changeStatus, journal, moveTo, rated, sessions, state, titles } from "./store.js";
 import { entrySheet, moved, progressSheet, titleSheet } from "./sheets.js";
 import { attempt, chips, h, icon, options, toast } from "./ui.js";
 import { importFile, reminders } from "./settings.js";
@@ -11,6 +11,9 @@ import { unfinished } from "./codex.js";
 import { DEMO } from "./demo.js";
 import { addDemo, demoNotice } from "./guide.js";
 import { discussChapter, recapSheet } from "./recap.js";
+import { OPEN, leftOut, narrowed, passes, unknown } from "./discover.js";
+import { filterLine, filterSheet, rate, reasonSheet, tagsSheet } from "./discoversheets.js";
+import { EVENTS, reason, tagKey, wordsFor } from "./taste.js";
 
 const hue = (id) => { let n = 2166136261; for (const c of id) n = Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0; return n % 360; };
 const page = (title) => `#/title/${encodeURIComponent(title.id)}`;
@@ -70,7 +73,7 @@ export function nowView(fresh) {
       h("div", { class: "pair" }, h("button", { class: "text", onclick: addDemo }, "Try a demo story"), h("a", { class: "button text", href: "#/guide" }, "How it works"))));
   } else if (!lead) {
     content.push(h("div", { class: "welcome" }, h("h2", {}, "Nothing in progress"), h("p", {}, "Pick something from your library, or add a title."),
-      h("a", { class: "button primary wide", href: "#/library" }, "Open library")));
+      h("a", { class: "button primary wide", href: "#/discover" }, "What to read next"), h("a", { class: "button wide", href: "#/library" }, "Open library")));
   } else {
     content.push(h("article", { class: "lead", style: `--hue:${hue(lead.id)}` },
       h("a", { class: "lead-top", href: page(lead) }, cover(lead), h("span", {}, h("strong", {}, lead.title), lead.author && h("small", {}, lead.author),
@@ -97,22 +100,26 @@ function row(title, end, read) {
 
 // Library
 
-const shelf = { query: "", status: "all", sort: "recent" };
+const shelf = { query: "", status: "all", sort: "recent", filter: { ...OPEN, tags: [] } };
+const onlyTag = (tag) => { Object.assign(shelf, { query: "", status: "all", filter: { ...OPEN, tags: [tagKey(tag.name)] } }); location.hash = "#/library"; };
 export function libraryView() {
-  const all = titles(), list = h("ul", { class: "rows" }), count = h("p", { class: "hint", role: "status" });
+  const all = titles(), list = h("ul", { class: "rows" }), count = h("p", { class: "hint", role: "status" }), narrow = h("div", {}), stars = rated();
   const draw = () => {
-    const found = arrange(all, sessions(), shelf);
+    const fit = arrange(all, sessions(), { ...shelf, rated: stars }), found = narrowed(shelf.filter) ? fit.filter((t) => t.id !== DEMO && passes(t, shelf.filter, stars)) : fit, blank = unknown(fit.filter((t) => t.id !== DEMO), shelf.filter, stars);
+    narrow.replaceChildren(...[filterLine(shelf.filter, draw), blank > 0 && h("p", { class: "hint" }, leftOut(blank))].filter(Boolean));
+    narrow.hidden = !narrow.firstChild;
     count.hidden = found.length === all.length;
     count.textContent = found.length === all.length ? "" : `${found.length} of ${all.length}`;
-    list.replaceChildren(...found.map((t) => row(t, shelf.status === "all" && h("span", { class: "tag" }, STATUS[t.status]))));
+    list.replaceChildren(...found.map((t) => row(t, shelf.sort === "rating" ? h("span", { class: "tag" }, stars.has(t.id) ? `${stars.get(t.id)} of 5` : "Not rated") : shelf.status === "all" && h("span", { class: "tag" }, STATUS[t.status]))));
     if (!found.length) list.append(h("li", { class: "none" }, all.length ? "No titles match." : "Your library is empty."));
   };
   const counts = Object.fromEntries(Object.entries(STATUS).map(([k, l]) => [k, `${l} ${all.filter((t) => t.status === k && t.id !== DEMO).length}`]));
   draw();
   return { title: "Library", actions: [button("add", "Add a title", addTitle)], content: [
-    h("div", { class: "find" }, h("input", { type: "search", enterkeyhint: "search", placeholder: "Title or author", "aria-label": "Search titles", value: shelf.query, oninput: (e) => { shelf.query = e.target.value; draw(); } }),
+    h("div", { class: "find" }, h("input", { type: "search", enterkeyhint: "search", placeholder: "Title, author or tag", "aria-label": "Search titles", value: shelf.query, oninput: (e) => { shelf.query = e.target.value; draw(); } }),
       h("select", { "aria-label": "Sort", onchange: (e) => { shelf.sort = e.target.value; draw(); } }, options(SORTS, shelf.sort))),
-    chips("Status", { all: `All ${all.filter((t) => t.id !== DEMO).length}`, ...counts }, shelf.status, (s) => { shelf.status = s; draw(); }), count, list] };
+    chips("Status", { all: `All ${all.filter((t) => t.id !== DEMO).length}`, ...counts }, shelf.status, (s) => { shelf.status = s; draw(); }),
+    all.some((t) => t.id !== DEMO) && h("div", { class: "pair" }, h("a", { class: "button", href: "#/discover" }, "What to read next"), h("button", { onclick: () => filterSheet(shelf.filter, draw, all) }, "Filter")), narrow, count, list] };
 }
 
 // One title
@@ -127,10 +134,17 @@ export function titleView(id) {
     ...(!all && past.length > 5 ? [h("li", {}, h("button", { onclick: () => showLog(true) }, `Show all ${past.length}`))] : []));
   showLog(false);
   const rating = entries.find((e) => e.kind === "review" && e.rating)?.rating;
+  const events = ["start", ...(title.status in EVENTS ? [title.status] : [])], whys = events.map((event) => [event, reason(title, event)]), passed = (title.reasons ?? []).filter((r) => r.past);
+  const saying = (r) => [wordsFor(r).join(", "), r.note].filter(Boolean).join(". ");
+  const described = h("section", {}, h("header", {}, h("h2", {}, "What it is like"), h("button", { class: "text", onclick: () => tagsSheet(title) }, title.tags ? "Edit tags" : "Add tags")),
+    title.tags && h("div", { class: "tags" }, title.tags.map((t) => h("button", { "aria-label": `Stories with the tag ${t.name}`, onclick: () => onlyTag(t) }, t.name))),
+    h("ul", { class: "rows" }, h("li", {}, h("button", { class: "record", onclick: () => rate(title) }, h("strong", { class: "plain" }, "Your rating"), h("small", {}, rating ? `${rating} of 5` : "Not rated yet"))),
+      whys.map(([event, r]) => h("li", {}, h("button", { class: "record", onclick: () => reasonSheet(title, event) }, h("strong", { class: "plain" }, event === "start" && title.status === "planned" ? "Why it interests you" : EVENTS[event]), h("small", {}, r ? saying(r) : "Not noted"))))),
+    passed.length > 0 && h("details", {}, h("summary", {}, "Earlier reasons"), h("ul", { class: "log" }, passed.map((r) => h("li", {}, h("span", {}, saying(r), h("small", {}, `${EVENTS[r.event]}, ${ago(r.at, now)}`)))))));
   return { title: "", back: "#/library", actions: [id !== DEMO && h("button", { class: "text", onclick: () => titleSheet(title) }, "Edit")].filter(Boolean), content: [
     id === DEMO && demoNotice(),
     h("div", { class: "hero", style: `--hue:${hue(title.id)}` }, cover(title), h("div", {}, h("h1", {}, title.title), title.author && h("p", {}, title.author),
-      h("p", { class: "hint" }, FORMATS[title.format].name, title.ongoing ? ", ongoing" : "", rating && `, rated ${rating} of 5`))),
+      h("p", { class: "hint" }, title.unsure ? "Format and release status not checked" : FORMATS[title.format].name, title.ongoing && !title.unsure ? ", ongoing" : "", rating && `, rated ${rating} of 5`))),
     h("article", { class: "lead", style: `--hue:${hue(title.id)}` },
       h("button", { class: "position", "aria-label": `Change position: ${place(title.position, title.unit)}`, onclick: () => progressSheet(title) }, h("b", {}, at(title).toLocaleString()),
         h("span", {}, title.position.volume && title.unit !== "volume" ? `${title.unit}, volume ${title.position.volume}` : title.unit, remaining(title) && h("small", {}, remaining(title)))),
@@ -141,6 +155,7 @@ export function titleView(id) {
     h("label", { class: "status-row" }, h("span", {}, "Status"), h("select", { onchange: (e) => attempt(async () => { const undo = await changeStatus(title, e.target.value); toast(STATUS[e.target.value], "Undo", undo); }) }, options(STATUS, title.status))),
     h("div", { class: "pair three" }, h("a", { class: "button", href: codexLink(id) }, "Codex"), h("a", { class: "button", href: talkLink(id) }, "Discuss"), h("button", { onclick: () => recordFrom(id) }, "Record")),
     h("button", { class: "wide text", onclick: () => recapSheet(id) }, "Where was I?"),
+    id !== DEMO && described,
     h("section", {}, h("header", {}, h("h2", {}, "Journal"), h("button", { class: "text", onclick: () => entrySheet({ titleId: id }) }, "Write")),
       entries.length ? h("ul", { class: "entries" }, entries.map((e) => entryCard(e, false))) : h("p", { class: "none" }, "Nothing written yet.")),
     h("section", {}, h("h2", {}, "History"), past.length ? log : h("p", { class: "none" }, "Reading you record will be listed here."))] };

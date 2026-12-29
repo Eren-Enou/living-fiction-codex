@@ -36,6 +36,13 @@ The boxes stay empty, for the next version.
 - [ ] *Find things to record*: a short summary, copy, paste back. Add one suggestion, reject one.
 - [ ] Does the assistant keep to your chapter? Note which one it was.
 
+## Choosing the next story (1.1.0 preview only)
+
+- [ ] Open a story you finished, *Add tags*, tap three, *Save*. The keyboard does not cover *Add*. Return adds the tag and keeps the panel open.
+- [ ] Rate two stories that share a tag. *What to read next*, *Your taste* names both. Correct it, then take that back.
+- [ ] *Ask an assistant*: leave one story out, copy, paste the answer back. Add one suggestion. Did it keep to the form, and spoil nothing?
+- [ ] Is the first suggestion from your planned list one you would pick? If not, does the reason explain why?
+
 ## Safety
 
 - [ ] Airplane mode, swipe the app away, open it. Library, codex and *Recap* work.

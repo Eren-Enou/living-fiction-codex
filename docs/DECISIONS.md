@@ -179,6 +179,31 @@ The simulator sometimes stalls for a minute or more, mostly right after Safari s
 does not start. The walks therefore run twice, warm up first, and compare the app with a worker that keeps a single file.
 Because a real phone might stall too, Settings promises offline use only once the offline copy is in charge.
 
+## 32. Taste comes from ratings and from what the reader says
+
+Behaviour is easy to count and says little: serials stop, and people run out of time. So it is shown as a hint and used for nothing. Two rated
+stories are a low bar, chosen because personal libraries are small. That is why every tendency names its stories and can be corrected.
+
+## 33. Reasons instead of a score
+
+A number would look more certain than a handful of ratings allows. Counting what speaks for and against a title can be explained in a
+sentence. The cost: a title with many tags has more chances to match, and tags that always occur together count twice.
+
+## 34. Personal tags are the collections
+
+A collection is a name given to several stories, and a personal tag does that already. Filtering by tag shows it. A second way to group
+would need its own screen, storage and file format.
+
+## 35. A tag is its name
+
+"Dark" as a mood and as a theme is one tag, in the spelling used first. Otherwise ratings would be divided between spellings.
+
+## 36. Storage is asked for again after two seconds
+
+In Edge on a computer, about one start in ten under a stress test waited for ever: the request to open IndexedDB was never answered,
+while another one was answered at once. So the app repeats the request, up to five times, and uses the first answer. The same
+opening code is in 1.0.0, where the fault has not been seen.
+
 ## Open questions
 
 - **Ordering within a chapter.** Entry order is used. Sub-chapter positions are not modelled.

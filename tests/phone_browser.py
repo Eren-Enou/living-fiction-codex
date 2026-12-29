@@ -105,7 +105,8 @@ class BrowserCase(unittest.TestCase):
         return logs
 
     def browse(self, server, profile, step):
-        url = f"http://localhost:{server.server_port}/test/page.html?run={step}"
+        # Not localhost: the browser tries IPv6 first, which costs a quarter of a second for every file.
+        url = f"http://127.0.0.1:{server.server_port}/test/page.html?run={step}"
         browser = subprocess.Popen(
             [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-sync", f"--user-data-dir={profile}",
              "--window-size=500,1000", "--remote-debugging-port=0", url],

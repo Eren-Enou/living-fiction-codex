@@ -11,7 +11,7 @@ const read = (title, to, sessions, now) => {
   const rest = sessions.filter((s) => s.id !== r.session?.id && s.id !== r.removed);
   return { title: r.title, sessions: r.session ? [...rest, r.session] : rest };
 };
-const empty = { titles: [], sessions: [], journal: [], worlds: [], knowledge: [], discussions: [], batches: [], presets: [], deleted: [] };
+const empty = { titles: [], sessions: [], journal: [], worlds: [], knowledge: [], discussions: [], batches: [], presets: [], tastes: [], deleted: [] };
 
 test("positions allow interludes and either decimal mark, and nothing else", () => {
   for (const [text, value] of [["10", 10], ["10.5", 10.5], ["10,25", 10.25], [" 7 ", 7], ["", null], ["-1", undefined], ["1e3", undefined], ["10.555", undefined], ["ten", undefined], ["9999999", undefined]]) assert.equal(readNumber(text), value);
@@ -110,7 +110,7 @@ test("damaged and foreign files are refused", () => {
   const good = () => JSON.parse(JSON.stringify(exportDocument(library(), NOW)));
   const bad = [(f) => { f.titles[0].cover = "https://example.com/x.png"; }, (f) => { f.titles[0].link = "javascript:alert(1)"; }, (f) => { f.titles[0].status = "constructor"; },
     (f) => { f.titles[0].position.chapter = "9"; }, (f) => { f.titles[0].position = null; }, (f) => { f.sessions[0].titleId = "x"; }, (f) => { f.journal[0].rating = 9; },
-    (f) => { f.journal[0].createdAt = "soon"; }, (f) => { delete f.sessions; }, (f) => { f.titles.push(f.titles[0]); }, (f) => { f.titles[0] = 5; }, (f) => { f.version = 5; }, (f) => { delete f.knowledge; }, (f) => { f.format = "x"; }];
+    (f) => { f.journal[0].createdAt = "soon"; }, (f) => { delete f.sessions; }, (f) => { f.titles.push(f.titles[0]); }, (f) => { f.titles[0] = 5; }, (f) => { f.version = 6; }, (f) => { delete f.knowledge; }, (f) => { f.format = "x"; }];
   for (const change of bad) { const f = good(); change(f); assert.throws(() => readFile(JSON.stringify(f)), Error, String(change)); }
   for (const text of ["", "null", "5", JSON.stringify(good()).slice(0, 80)]) assert.throws(() => readFile(text), /not a Codex file/);
   const extra = good(); extra.titles[0].surprise = 1;

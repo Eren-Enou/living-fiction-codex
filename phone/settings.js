@@ -51,7 +51,7 @@ export function fileSheet(heading, content, name, words, after = async () => {})
       h("button", { class: share ? "wide" : "primary wide", onclick: () => { save(); kept.hidden = false; } }, "Save as a file"), kept);
   });
 }
-const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["desktop story", "desktop stories"], knowledge: ["story record", "story records"], discussions: ["discussion", "discussions"], batches: ["list of suggestions", "lists of suggestions"], presets: ["kept question", "kept questions"] };
+const WORDS = { titles: ["title", "titles"], sessions: ["reading session", "reading sessions"], journal: ["journal entry", "journal entries"], worlds: ["desktop story", "desktop stories"], knowledge: ["story record", "story records"], discussions: ["discussion", "discussions"], batches: ["list of suggestions", "lists of suggestions"], presets: ["kept question", "kept questions"], tastes: ["taste you set", "tastes you set"] };
 export function importFile() {
   const input = h("input", { type: "file", accept: ".json,application/json", onchange: () => attempt(async () => {
     const [file] = input.files;

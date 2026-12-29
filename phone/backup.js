@@ -8,9 +8,10 @@ import { STATES } from "./review.js";
 import { TOPICS } from "./talk.js";
 import { holds } from "./transfer.js";
 import { DEMO } from "./demo.js";
+import { MOST_TAGS, STANCES, TAGS, WHY, addTag, tasteId, withDetails } from "./taste.js";
 
-export const FORMAT = "codex-phone", VERSION = 4;  // 2 added `knowledge`, and `source` in a world. 3 added `discussions` and `batches`, 4 `presets` and `deleted`. Older ones are still read.
-export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge", "discussions", "batches", "presets"];
+export const FORMAT = "codex-phone", VERSION = 5;  // 2 added `knowledge`, and `source` in a world. 3 added `discussions` and `batches`, 4 `presets` and `deleted`, 5 `tastes`, and `tags` and `reasons` in a title. Older ones are still read.
+export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge", "discussions", "batches", "presets", "tastes"];
 export const ALL = [...STORES, "deleted"];  // `deleted` holds which records were deleted and when: [{ id: "journal:…", deletedAt }].
 
 export const exportDocument = (records, now) => ({
@@ -27,10 +28,11 @@ export function readFile(text) {
     try { return { world: checkWorld(file) }; } catch (problem) { return damaged(problem); }
   }
   if (file?.format !== FORMAT) throw new Error("This is not a Codex file.");
-  if (![1, 2, 3, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
+  if (![1, 2, 3, 4, VERSION].includes(file.version)) throw new Error("This file comes from a newer version of the app. Update the app first.");
   if (file.version === 1) file.knowledge = [];
   if (file.version < 3) file.discussions = file.batches = [];
   if (file.version < 4) file.presets = file.deleted = [];
+  if (file.version < 5) file.tastes = [];
   const out = {};
   for (const store of ALL) {
     if (!Array.isArray(file[store])) damaged(`its ${store} are missing`);
@@ -42,6 +44,8 @@ export function readFile(text) {
   const ids = new Set(out.titles.map((t) => t.id));
   for (const store of STORES.slice(1)) for (const r of out[store]) if ((r.titleId ?? null) !== null && !ids.has(r.titleId)) damaged(`its ${store} belong to no title`);
   for (const id of ids) try { checkAdded(ofTitle(out.knowledge, id), ofTitle(out.worlds, id)[0]?.document); } catch (problem) { damaged(problem); }
+  // A file from before tags existed must not look as if the reader had removed them.
+  Object.defineProperty(out, "untagged", { value: file.version < 5 });
   return { records: out };
 }
 
@@ -67,14 +71,25 @@ const position = (r, k) => {
 // A record made on the desktop has a number, one made on the phone has text.
 const reference = (r, k, optional) => { if (optional && (r[k] ?? null) === null) return null; need(Number.isSafeInteger(r[k]) || (typeof r[k] === "string" && r[k] && r[k].length <= 500), k); return r[k]; };
 
+const tags = (found) => { need(Array.isArray(found) && found.length <= MOST_TAGS, "tags"); return found.reduce((all, t) => { need(typeof object(t).name === "string", "a tag"); return addTag(all, pick(t, "kind", TAGS), t.name); }, []); };
+const reasons = (found) => {
+  need(Array.isArray(found) && found.length <= 1000, "reasons");
+  return found.map((r) => {
+    const event = pick(object(r), "event", WHY);
+    need(Array.isArray(r.picks) && r.picks.every((p) => Object.hasOwn(WHY[event], p)), "a reason");
+    return { event, picks: [...new Set(r.picks)], note: text(r, "note", 4000), at: time(r, "at"), ...(r.past === true && { past: true }) };
+  });
+};
+
 const CLEAN = {
   titles: (r) => {
     const length = r.length ?? null, cover = text(r, "cover");
     need(length === null || isPosition(length), "length");
     need(!cover || /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cover), "cover");
-    return { id: name(r, "id"), title: name(r, "title"), author: text(r, "author", 500), format: pick(r, "format", FORMATS), status: pick(r, "status", STATUS),
+    const title = { id: name(r, "id"), title: name(r, "title"), author: text(r, "author", 500), format: pick(r, "format", FORMATS), status: pick(r, "status", STATUS),
       ongoing: flag(r, "ongoing"), unit: pick(r, "unit", UNITS), length, position: position(r, "position"), link: webLink(text(r, "link", 4000)), cover,
       createdAt: time(r, "createdAt"), startedAt: time(r, "startedAt", true), finishedAt: time(r, "finishedAt", true), updatedAt: time(r, "updatedAt") };
+    return withDetails(r.unsure === true ? { ...title, unsure: true } : title, { tags: tags(r.tags ?? []), reasons: reasons(r.reasons ?? []) });
   },
   sessions: (r) => ({ id: name(r, "id"), titleId: name(r, "titleId"), unit: pick(r, "unit", UNITS), from: position(r, "from"), to: position(r, "to"),
     ...(r.setup === true && { setup: true }), startedAt: time(r, "startedAt"), endedAt: time(r, "endedAt"), updatedAt: time(r, "updatedAt") }),
@@ -115,6 +130,11 @@ const CLEAN = {
       }), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
   },
   presets: (r) => ({ id: name(r, "id"), topic: pick(r, "topic", TOPICS), text: text(r, "text", 4000), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") }),
+  tastes: (r) => {
+    const word = name(r, "name");
+    need(r.id === tasteId(word), "id");  // One for each tag.
+    return { id: r.id, name: word, kind: pick(r, "kind", TAGS), stance: pick(r, "stance", STANCES), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
+  },
   deleted: (r) => { const id = text(r, "id", 600), at = id.indexOf(":"); need(STORES.includes(id.slice(0, at)) && id.length > at + 1, "id"); return { id, deletedAt: time(r, "deletedAt") }; },
 };
 
@@ -232,9 +252,17 @@ function anchored(added, old, next) {
     && r.links.map((l) => l.target_id).filter(Number.isInteger).every(sameRecord));
 }
 
+// The same content, in whatever order its parts were written.
+const plain = (r) => JSON.stringify(r, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b) || (JSON.stringify(a).length === JSON.stringify(b).length && plain(a) === plain(b));
+
 // What importing a phone library would do. The newer version of a record wins, and nothing is ever removed.
 // What was deleted here after the file's version was written stays deleted, unless choice.deleted is "back".
 export function merge(current, incoming, choice = {}) {
+  if (incoming.untagged) {
+    const here = new Map(current.titles.map((t) => [t.id, t]));
+    incoming = { ...incoming, titles: incoming.titles.map((t) => withDetails(t, here.get(t.id) ?? {})) };
+  }
   const puts = none(), counts = Object.fromEntries(STORES.map((s) => [s, { added: 0, updated: 0, older: 0, kept: 0, deleted: 0 }])), notes = [], gone = stones(current);
   const kept = new Set(), verdicts = new Map(), lost = new Set(), here = new Set(current.titles.map((t) => t.id)), was = (store, r) => (gone.get(`${store}:${r.id}`) ?? "") >= r.updatedAt;
   // How many notes wait in chapters the reader has not reached is not said.
@@ -244,7 +272,7 @@ export function merge(current, incoming, choice = {}) {
     const mine = new Map(current[store].map((r) => [r.id, r]));
     for (const r of incoming[store]) {
       const old = mine.get(r.id);
-      const same = old && JSON.stringify(old) === JSON.stringify(r), deleted = !old && (was(store, r) || lost.has(store === "titles" ? r.id : r.titleId));
+      const same = old && alike(old, r), deleted = !old && (was(store, r) || lost.has(store === "titles" ? r.id : r.titleId));
       if (deleted && tells(store, r)) counts[store].deleted++;
       verdicts.set(r, !old ? (deleted && choice.deleted !== "back" ? "deleted" : "added") : same ? "kept" : r.updatedAt > old.updatedAt ? "updated" : "older");
     }

@@ -79,7 +79,7 @@ export function titleSheet(title, done = () => {}) {
       if (!name.value.trim()) throw new Error("Give it a title.");
       const total = read(length, "The length"), stamp = new Date();
       const fields = { title: name.value.trim(), author: author.value.trim(), format: now.format, unit: now.unit, ongoing: ongoing.checked, length: total, link: webLink(link.value), cover: now.cover };
-      if (title) await commit({ titles: [{ ...state.titles.get(title.id), ...fields, updatedAt: stamp.toISOString() }] });
+      if (title) { const { unsure, ...now } = state.titles.get(title.id); await commit({ titles: [{ ...now, ...fields, updatedAt: stamp.toISOString() }] }); }
       else {
         const made = newTitle({ ...fields, status: now.status, position: { volume: null, chapter: null, page: null, [now.unit]: read(position, "Your position") } }, stamp);
         await commit({ titles: [made] });  // Something completed before today gets no finishing date.
@@ -96,7 +96,7 @@ export function titleSheet(title, done = () => {}) {
     field("Link", link, "One tap opens it. Nothing is fetched from it."),
     !title && h("div", { class: "field" }, h("span", { class: "label" }, "Status"), chips("Status", STATUS, now.status, (k) => { now.status = k; })),
     h("details", { open: Boolean(title) }, h("summary", {}, "Author, cover and more"), h("div", { class: "stack" }, field("Author", author),
-    h("div", { class: "duo" }, field("Track by", unit), h("label", { class: "switch" }, h("span", {}, "Still being released"), ongoing)),
+    h("div", { class: "duo" }, field("Track by", unit), h("label", { class: "switch" }, h("span", {}, "Still being released"), ongoing)), title?.unsure && h("p", { class: "warn" }, "Format and release status were not checked when this was added. Saving confirms what you see here."),
     h("div", { class: "cover-row" }, preview, h("label", { class: "button", for: "cover-file" }, now.cover ? "Change cover" : "Add a cover"), file))),
     title && h("button", { type: "button", class: "danger", onclick: () => { close(); removeSheet(title); } }, "Delete this title"));
     body.addEventListener("input", () => { touched = true; });

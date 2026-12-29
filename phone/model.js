@@ -64,7 +64,7 @@ export function advance(title, to, sessions, now) {
   const last = mine.sort((a, b) => a.endedAt.localeCompare(b.endedAt)).at(-1);
   const recent = last && now - new Date(last.endedAt) < SITTING && now >= new Date(last.endedAt) && last.to[title.unit] === from;
   if (reached > from) {
-    if (["planned", "paused", "dropped"].includes(title.status)) next.status = "reading";
+    if (["planned", "paused", "dropped"].includes(title.status)) { next.status = "reading"; if (title.reasons) next.reasons = settle(title, "reading"); }
     next.startedAt ??= stamp;
     const session = recent ? { ...last, to: position, endedAt: stamp, updatedAt: stamp }
       : { id: newId(), titleId: title.id, unit: title.unit, from: title.position, to: position, startedAt: stamp, endedAt: stamp, updatedAt: stamp };
@@ -77,9 +77,17 @@ export function advance(title, to, sessions, now) {
   return { title: next, session: null, removed: null };
 }
 
+// Why a story was paused says nothing about the next pause. The old reason is kept, as one from the past.
+const settle = (title, status) => title.reasons.map((r) => (r.event === title.status && r.event !== status ? { ...r, past: true } : r));
+// Undoing a change of status brings back the reasons it settled, and leaves alone what was written since.
+export function unsettle(title, before) {
+  const old = new Map((before.reasons ?? []).map((r) => [`${r.event} ${r.at}`, r]));
+  return title.reasons ? { ...title, reasons: title.reasons.map((r) => { const b = old.get(`${r.event} ${r.at}`); return b && r.past && !b.past ? { ...r, past: undefined } : r; }).map(({ past, ...r }) => (past ? { ...r, past } : r)) } : title;
+}
+
 export function setStatus(title, status, now) {
   const stamp = now.toISOString();
-  return { ...title, status, updatedAt: stamp, finishedAt: status === "completed" ? title.finishedAt ?? stamp : null };
+  return { ...title, ...(title.reasons && { reasons: settle(title, status) }), status, updatedAt: stamp, finishedAt: status === "completed" ? title.finishedAt ?? stamp : null };
 }
 
 export const newEntry = (fields, now) => ({ id: newId(), titleId: null, kind: "thought", body: "", position: null, unit: null, rating: null, outcome: null,
@@ -114,12 +122,14 @@ export function lastRead(sessions) {
   return last;
 }
 
-export const SORTS = { recent: "Recently read", title: "Title", added: "Newest" };
-export function arrange(titles, sessions, { query = "", status = "all", sort = "recent" } = {}) {
+export const SORTS = { recent: "Recently read", title: "Title", added: "Newest", rating: "Your rating", length: "Length" };
+// `rated` maps titles to ratings. What has no rating or length comes last. Chapters and pages cannot be compared, so lengths are grouped by unit.
+export function arrange(titles, sessions, { query = "", status = "all", sort = "recent", rated = new Map() } = {}) {
   const last = lastRead(sessions), when = (t) => last.get(t.id) ?? t.createdAt;
   const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true });
-  return titles.filter((t) => (status === "all" || t.status === status) && matches(query, t.title, t.author))
-    .sort(sort === "title" ? byTitle : sort === "added" ? (a, b) => b.createdAt.localeCompare(a.createdAt) || byTitle(a, b)
+  return titles.filter((t) => (status === "all" || t.status === status) && matches(query, t.title, t.author, ...(t.tags ?? []).map((x) => x.name)))
+    .sort(sort === "title" ? byTitle : sort === "rating" ? (a, b) => (rated.get(b.id) ?? 0) - (rated.get(a.id) ?? 0) || byTitle(a, b)
+      : sort === "length" ? (a, b) => (a.length === null) - (b.length === null) || a.unit.localeCompare(b.unit) || a.length - b.length || byTitle(a, b) : sort === "added" ? (a, b) => b.createdAt.localeCompare(a.createdAt) || byTitle(a, b)
       : (a, b) => when(b).localeCompare(when(a)) || byTitle(a, b));
 }
 

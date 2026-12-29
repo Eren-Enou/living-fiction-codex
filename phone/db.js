@@ -1,29 +1,42 @@
 // Storage on this phone. A write either happens completely or not at all.
 
-const NAME = "codex-phone", VERSION = 4;
+const NAME = "codex-phone", VERSION = 5;
 let opening = null;
+const PATIENCE = 2000, ASKS = 5;
 
 function open() {
   opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(NAME, VERSION);
-    request.onupgradeneeded = (event) => {
-      // Add a numbered step for each new version. Never change an old one.
-      if (event.oldVersion < 1) {
-        for (const store of ["titles", "sessions", "journal", "worlds"]) request.result.createObjectStore(store, { keyPath: "id" });
-        request.result.createObjectStore("meta", { keyPath: "id" });
-      }
-      if (event.oldVersion < 2) request.result.createObjectStore("knowledge", { keyPath: "id" });
-      if (event.oldVersion < 3) for (const store of ["discussions", "batches"]) request.result.createObjectStore(store, { keyPath: "id" });
-      if (event.oldVersion < 4) for (const store of ["presets", "deleted"]) request.result.createObjectStore(store, { keyPath: "id" });
+    // Now and then a browser never answers, though it answers the next request at once. Without asking again the app stays blank.
+    // Every answer counts: a slow one may be an upgrade at work, and later requests wait behind it.
+    let got = false, asks = 0, timer = null;
+    const ask = () => {
+      if (++asks < ASKS) timer = setTimeout(ask, PATIENCE);
+      const request = indexedDB.open(NAME, VERSION);
+      request.onupgradeneeded = (event) => {
+        // Add a numbered step for each new version. Never change an old one.
+        if (event.oldVersion < 1) {
+          for (const store of ["titles", "sessions", "journal", "worlds"]) request.result.createObjectStore(store, { keyPath: "id" });
+          request.result.createObjectStore("meta", { keyPath: "id" });
+        }
+        if (event.oldVersion < 2) request.result.createObjectStore("knowledge", { keyPath: "id" });
+        if (event.oldVersion < 3) for (const store of ["discussions", "batches"]) request.result.createObjectStore(store, { keyPath: "id" });
+        if (event.oldVersion < 4) for (const store of ["presets", "deleted"]) request.result.createObjectStore(store, { keyPath: "id" });
+        if (event.oldVersion < 5) request.result.createObjectStore("tastes", { keyPath: "id" });  // Tags and reasons are optional parts of a title and need no step.
+      };
+      request.onsuccess = () => {
+        const db = request.result, forget = () => { opening = null; };
+        clearTimeout(timer);
+        if (got) { db.close(); return; }
+        got = true;
+        db.onclose = forget;
+        db.onversionchange = () => { db.close(); forget(); };
+        resolve(db);
+      };
+      const fail = (problem) => { clearTimeout(timer); if (!got) { opening = null; reject(problem); } };
+      request.onerror = () => fail(request.error);
+      request.onblocked = () => fail(new Error("Close other windows of this app and try again."));
     };
-    request.onsuccess = () => {
-      const db = request.result, forget = () => { opening = null; };
-      db.onclose = forget;
-      db.onversionchange = () => { db.close(); forget(); };
-      resolve(db);
-    };
-    request.onerror = () => { opening = null; reject(request.error); };
-    request.onblocked = () => { opening = null; reject(new Error("Close other windows of this app and try again.")); };
+    ask();
   });
   return opening;
 }

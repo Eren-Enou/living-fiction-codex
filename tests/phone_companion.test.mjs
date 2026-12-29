@@ -168,7 +168,7 @@ test("merging a duplicate changes no record, and reveals stay reveals", () => {
 const library = () => {
   const knowledge = story(), { items, handles, fingerprint } = batchOf(knowledge, 7), { made, items: next } = accept(items, ["ilse"], at(knowledge, 7), ctx()), stamp = NOW.toISOString();
   return { titles: [title], sessions: [], journal, worlds: [], knowledge: [...knowledge, ...made, joining(at(knowledge, 20), knowledge[0].id, knowledge.find((r) => r.kind === "faction").id, ctx())], discussions,
-    presets: [{ id: "p1", topic: "theories", text: "What would falsify this?", createdAt: stamp, updatedAt: stamp }], deleted: [{ id: "journal:gone", deletedAt: stamp }],
+    presets: [{ id: "p1", topic: "theories", text: "What would falsify this?", createdAt: stamp, updatedAt: stamp }], tastes: [{ id: "cosy", name: "Cosy", kind: "mood", stance: "like", createdAt: stamp, updatedAt: stamp }], deleted: [{ id: "journal:gone", deletedAt: stamp }],
     batches: [{ id: "b1", titleId: title.id, unit: "chapter", at: 7, material: "Maren met Ilse", fingerprint, handles, items: next, createdAt: stamp, updatedAt: stamp }] };
 };
 const none = Object.fromEntries(Object.keys(library()).map((s) => [s, []])), through = (all) => readFile(JSON.stringify(exportDocument(all, NOW))).records;

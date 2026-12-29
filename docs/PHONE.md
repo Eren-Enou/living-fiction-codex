@@ -20,6 +20,9 @@ phone. No code in it sends data anywhere, and its content security policy limits
 | `talkviews.js`, `talksheets.js` | Discussing, copying and pasting, deciding on suggestions |
 | `db.js` | Atomic writes to IndexedDB |
 | `store.js` | Records in memory, changed only after storage confirms |
+| `taste.js` | Tags, reasons, ratings, and what they say about the reader. Pure |
+| `discover.js` | Filters, ranking, the text that asks for ideas, reading the answer. Pure |
+| `discoverviews.js`, `discoversheets.js` | *What to read next*, *Your taste*, and their panels |
 | `recap.js` | *Where was I?*, and discussing the last chapter |
 | `guide.js`, `demo.js`, `demo-story.js` | The guide and the demo story. `demo-story.js` is written by `tools/make_demo.py` |
 | `about.js` | The version, and what is new in it |
@@ -114,6 +117,45 @@ untrusted: all of it is checked before any of it is kept. Each suggestion is the
 shows what it would duplicate. What is added is marked *Unverified* until the reader taps *I checked this*. Unchanged, it
 can be taken back. See [differences from the desktop](EXTRACTION.md#on-the-phone).
 
+## Choosing what to read next
+
+*What to read next* in the library. It works from what is on the phone, offline, and names only titles in the library.
+
+### What counts as an opinion
+
+| Recorded | Used as |
+|---|---|
+| What the reader says about a tag | **Decides**, whatever the ratings say. A difference is pointed out |
+| The newest rating of a story | A **tendency** for its tags, once two rated stories share one and clearly agree (three to one) |
+| Ratings that disagree | Shown as mixed. Nothing is concluded |
+| Finished, or dropped for a reason to do with the story, without a rating | A **hint**. Shown, never used |
+| Number of chapters, how often or when somebody reads | Nothing. It depends on time and release schedules |
+| What a review or journal entry says | Nothing. It cannot be read reliably, and may hold spoilers |
+| Personal tags | Nothing. They are for keeping order |
+| The demo story | Nothing |
+
+Tendencies always name their stories. There are no percentages or scores. When the reader likes most of what they rate, the
+screens say that ratings tell stories apart only a little.
+
+### Order
+
+Planned stories are grouped: something for and nothing against, both, too little to say, only against. Within a group, what the
+reader said counts first, then what ratings suggest, then likeness to enjoyed stories (at least two shared tags), then the time on the list.
+Paused stories are judged by their rating, the reason noted, and unread chapters **as last entered by the reader**. A reason ends
+with its pause, and stays as an earlier one.
+
+What was never entered is said to be unknown: a title without a length is counted as left out by a length filter, and one added
+from an idea has no release status until the reader edits it.
+
+### Asking an assistant for ideas
+
+The reader copies a text, as everywhere. It is made from ratings, tags and picked reasons only, each part and each story can be left out,
+and disliked stories, ratings, reasons and the full library are out until chosen. **Journal, reviews, notes, personal tags and position are
+never in it.** It forbids spoilers, also about the stories named, and asks for nothing made up. Neither can be enforced.
+
+A pasted list is untrusted. Each suggestion is shown with a warning that it may not exist, nothing is chosen beforehand, and tags are
+taken over only if asked.
+
 ## Rules
 
 - **Run `python tools/stamp_phone.py` after changing anything in `phone/`.** It writes each file's hash and a
@@ -128,9 +170,11 @@ can be taken back. See [differences from the desktop](EXTRACTION.md#on-the-phone
 
 ## The exported file
 
-`{ "format": "codex-phone", "version": 4, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge",
-"discussions", "batches", "presets", "deleted" }`. Versions 1 to 3, which lack the later lists, are still read. An older app
-refuses a version 4 file and says to update. **The file is not encrypted.** It is read back as a check before it is offered.
+`{ "format": "codex-phone", "version": 5, "exportedAt", "titles", "sessions", "journal", "worlds", "knowledge",
+"discussions", "batches", "presets", "tastes", "deleted" }`. Versions 1 to 4, which lack the later lists, are still read. An older app
+refuses a version 5 file and says to update. **The file is not encrypted.** It is read back as a check before it is offered.
+
+`tags`, `reasons` and `unsure` in a title are optional. When a file from before version 5 replaces a title, the ones here stay.
 
 ### Importing one
 

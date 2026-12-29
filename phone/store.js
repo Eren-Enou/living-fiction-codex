@@ -3,11 +3,12 @@
 import { ALL, STORES, exportDocument, merge, planWorld } from "./backup.js";
 import { load, save } from "./db.js";
 import { DEMO } from "./demo.js";
-import { advance, reached, setStatus } from "./model.js";
+import { advance, reached, setStatus, unsettle } from "./model.js";
+import { ratings, tasteId, withDetails, withReason } from "./taste.js";
 
 // Story records are left out on purpose. They hold what the reader has not reached, and only codex.js may read them.
-const DAILY = ["titles", "sessions", "journal", "presets"];
-export const state = { titles: new Map(), sessions: new Map(), journal: new Map(), presets: new Map(), meta: new Map() };
+const DAILY = ["titles", "sessions", "journal", "presets", "tastes"];
+export const state = { titles: new Map(), sessions: new Map(), journal: new Map(), presets: new Map(), tastes: new Map(), meta: new Map() };
 const listeners = new Set();
 export const onChange = (listener) => listeners.add(listener);
 // Listeners get the names of the stores that changed.
@@ -56,12 +57,25 @@ export const moveTo = (id, to, more = {}) => inTurn(async () => {
   });
 });
 // The title as it is now, with only these fields as they were. Anything else changed since stays.
-const back = (before, fields) => ({ ...state.titles.get(before.id), ...Object.fromEntries(fields.map((f) => [f, before[f]])), updatedAt: new Date().toISOString() });
+const back = (before, fields) => ({ ...unsettle(state.titles.get(before.id), before), ...Object.fromEntries(fields.map((f) => [f, before[f]])), updatedAt: new Date().toISOString() });
 
 export async function changeStatus(title, status) {
   const before = state.titles.get(title.id);
   await commit({ titles: [setStatus(before, status, new Date())] });
   return async () => { if (state.titles.has(title.id)) await commit({ titles: [back(before, ["status", "finishedAt"])] }); };
+}
+
+// `change` gets the title as it is when its turn comes, so that two quick changes are both kept.
+const describe = (id, change) => inTurn(async () => { if (!state.titles.has(id)) throw new Error("This title is no longer in your library."); await commit({ titles: [{ ...change(state.titles.get(id)), updatedAt: new Date().toISOString() }] }); });
+export const setTags = (id, tags) => describe(id, (t) => withDetails(t, { tags }));
+export const setReason = (id, event, picks, note) => describe(id, (t) => withReason(t, event, picks, note, new Date()));
+export const rated = () => ratings(titles(), journal());
+
+// What the reader says about a tag. `null` takes it back, and their ratings speak again.
+export async function setTaste({ name, kind }, stance) {
+  const id = tasteId(name), old = state.tastes.get(id), stamp = new Date().toISOString();
+  if (stance) await commit({ tastes: [{ id, name, kind, stance, createdAt: old?.createdAt ?? stamp, updatedAt: stamp }] }); else if (old) await commit({}, { tastes: [id] });
+  return () => (old ? commit({ tastes: [{ ...old, updatedAt: new Date().toISOString() }] }) : commit({}, { tastes: [id] }));
 }
 
 export async function removeTitle(id) {

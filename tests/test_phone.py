@@ -57,5 +57,11 @@ class Phone(BrowserCase):
     def test_taking_things_back(self):
         self.walk("recovery")
 
+    def test_finding_the_next_story(self):
+        self.walk("discovery", "discoveryoffline", "discoverylayout")
+
+    def test_upgrade_from_1_0(self):
+        self.walk("upgradefourth")
+
     def test_storage_that_fails(self):
         self.walk("trouble")

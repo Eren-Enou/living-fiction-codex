@@ -25,7 +25,8 @@ async function copy(text) {
 }
 
 // Buttons that hand a text over. `keep` stores what it was made from, without waiting for the other app: iOS may close this one.
-function handOver(text, keep, after) {
+// `stored` says what the reader keeps when copying is refused or stopped.
+export function handOver(text, keep, after, stored = "Your question is saved.") {
   const manual = h("div", { class: "stack", hidden: true });
   const give = (way) => attempt(async () => {
     const kept = keep(), value = text(), going = way(value);  // `keep` refuses before anything is copied.
@@ -33,13 +34,13 @@ function handOver(text, keep, after) {
     const id = await kept, result = await going.catch((problem) => (problem.name === "AbortError" ? "stopped" : false));
     if (result === false) {
       const area = h("textarea", { rows: 6, readonly: true, "aria-label": "Text to copy", value });
-      manual.replaceChildren(h("p", {}, "This browser did not allow copying. Hold the text and choose Select All, then Copy. Your question is saved."), area, h("button", { type: "button", class: "wide", onclick: () => after(id) }, "I copied it"));
+      manual.replaceChildren(h("p", {}, `This browser did not allow copying. Hold the text and choose Select All, then Copy. ${stored}`.trim()), area, h("button", { type: "button", class: "wide", onclick: () => after(id) }, "I copied it"));
       manual.hidden = false;
       area.select();
       return;
     }
     after(id);
-    toast(result === "stopped" ? "Saved. You can copy it again from here." : "Copied.");
+    toast(result !== "stopped" ? "Copied." : stored ? "Saved. You can copy it again from here." : "Not sent.");
   });
   return h("div", { class: "stack" }, h("div", { class: "pair" }, h("button", { type: "button", class: "primary", onclick: () => give(copy) }, "Copy"),
     navigator.share && h("button", { type: "button", onclick: () => give(async (v) => { await navigator.share({ text: v }); return true; }) }, "Share…")), manual);
@@ -48,7 +49,7 @@ function handOver(text, keep, after) {
 const size = (text) => `About ${Math.max(1, Math.round(text.length / 5 / 50) * 50).toLocaleString()} words.${text.length > LARGE ? " That is a lot. Many assistants lose track of texts this long, so leave some out." : ""}`;
 
 // The finished text, which the reader can change before it goes anywhere.
-function preview(build) {
+export function preview(build) {
   let edited = false;
   const area = h("textarea", { rows: 12, "aria-label": "The text to copy" }), about = h("p", { class: "hint" }), again = h("button", { type: "button", class: "text", hidden: true, onclick: () => { edited = false; draw(); } }, "Undo my changes to the text");
   const draw = () => { if (!edited) area.value = build(); again.hidden = !edited; about.textContent = size(area.value); };
@@ -114,7 +115,7 @@ function keepQuestion(topic, text) {
 const isPrompt = (text) => /^(I am reading|Going on about) “/.test(text.trim()) || (text.includes("JSON SCHEMA") && text.includes("KNOWN SO FAR"));
 
 // A box to paste into, with a button that does it. iOS then asks once whether to allow it.
-function pasteBox(key, label, value = "") {
+export function pasteBox(key, label, value = "") {
   const area = h("textarea", { rows: 9, value: drafts.get(key) ?? value }), keep = () => drafts.set(key, area.value.trim() && area.value !== value ? area.value : null);
   area.addEventListener("input", keep);
   const button = navigator.clipboard?.readText && h("button", { type: "button", class: "wide", onclick: async () => {

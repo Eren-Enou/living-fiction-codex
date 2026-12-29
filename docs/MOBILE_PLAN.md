@@ -62,7 +62,7 @@ no build step. It shares conventions with the desktop app but no code, since it 
 
 | Record | Holds |
 |---|---|
-| Title | Format (web serial, manga, book), status, position, and what counts as progress |
+| Title | Format (web serial, manga, book), status, position, and what counts as progress. Optional: tags, and reasons for starting, pausing, finishing or dropping |
 | Session | From, to, when. Repeated taps in one sitting are one session |
 | Journal entry | Thought, theory, moment or review, with the position at which it was written |
 | World | A desktop world file, kept whole |
@@ -70,6 +70,7 @@ no build step. It shares conventions with the desktop app but no code, since it 
 | Discussion | A question with its answer, or a reflection, with topic and position |
 | Batch | A request for suggestions, its summary, and what was decided on each |
 | Kept question | A question to ask again, for every story |
+| Taste | What the reader says about a tag: likes it, would rather not, or no conclusion |
 | Deletion | What was deleted and when, without its content |
 
 A **position** has an optional volume, chapter and page, and allows 10.5. A title counts one of them. Its
@@ -89,5 +90,7 @@ state and a serial never looks like an incomplete book.
    - *3B* (done, approved on an iPhone; a week of keeping data and VoiceOver are open): daily use, first use, recovery, release 1.0.0.
    - *Later, perhaps*: an assistant inside the app. Which provider, what it costs and what text leaves the phone each
      need a decision first.
-4. **Recommendations** from ratings, reviews and history, explained by what they are based on.
+4. **Recommendations**
+   - *4A* (prototype on the branch `phase-4a`, not published): tags, taste, what to read next, asking an assistant for ideas. See
+     [PHONE.md](PHONE.md#choosing-what-to-read-next).
 5. **Perhaps**: sync between devices, catalogue lookup, native packaging.

@@ -105,6 +105,7 @@ async function older(version) {
     journal: [{ id: "j", titleId: "desktop-1", kind: "thought", body: "Kept thought", position: p(2), unit: "chapter", rating: null, outcome: null, createdAt: at, updatedAt: at }],
     worlds: [{ id: "desktop-1-world", titleId: "desktop-1", document: world, updatedAt: at }], meta: [{ id: "changed", value: at }] };
   if (version > 1) old.knowledge = [{ id: "k", titleId: "desktop-1", unit: "chapter", type: "assertion", createdAt: at, updatedAt: at, kind: "fact", subject_id: 1, object_id: null, predicate: "trade", value: "Mends nets", basis: "narrative", known_from: 2, links: [] }];
+  if (version > 3) { Object.assign(old, { discussions: [], batches: [], presets: [{ id: "q", topic: "open", text: "A kept question", createdAt: at, updatedAt: at }], deleted: [{ id: "journal:gone", deletedAt: at }] }); old.journal.push({ id: "r", titleId: "desktop-1", kind: "review", body: "", position: p(3), unit: "chapter", rating: 4, outcome: null, createdAt: at, updatedAt: at }); }
   await new Promise((done, failed) => {
     const request = indexedDB.open("codex-phone", version);
     request.onupgradeneeded = () => { for (const [store, rows] of Object.entries(old)) { const s = request.result.createObjectStore(store, { keyPath: "id" }); rows.forEach((r) => s.put(r)); } };
@@ -208,7 +209,7 @@ const runs = {
     go("#/"); await sees("Waiting for you"); await sees("Who is climbing?");
     go("#/title/demo"); await sees("made-up story"); await tap("Discuss"); await sees("Questions you kept"); await tap("Who is climbing?"); await until(() => doc().querySelector("dialog textarea")?.value === "Who is climbing?", "the kept question"); await tap("Forget this question"); await tap("Close"); await closed(); await until(() => !doc().body.innerText.includes("Questions you kept"), "it being forgotten");
     go("#/settings"); await tap("Remove the demo story"); await sees("demo is gone"); go("#/library"); await sees("Nine Hundred Steps"); check(!doc().body.innerText.includes("Lantern Road"), "the demo can be removed");
-    await load(); go("#/settings"); await sees("Version 1.0.0"); await sees("Try a demo story");
+    await load(); go("#/settings"); await sees("Version 1.1.0-preview"); await sees("Try a demo story");
   },
   // Taking things back: an import that replaced something, a deletion, and a step further than was read.
   async recovery() {
@@ -244,16 +245,16 @@ const runs = {
   async large() {
     const world = await (await fetch("/test/world.json")).json(); await load(); await choose(JSON.stringify(world)); await sees("read to chapter"); await tap("Import"); await closed();
     const last = world.fiction.current_chapter, id = decodeURIComponent(win().location.hash.split("/")[2]), stamp = (n) => new Date(Date.UTC(2020, 0, 1) + n * 3_600_000).toISOString(), p = (chapter) => ({ volume: null, chapter, page: null }), many = (n, make) => Array.from({ length: n }, (_, i) => make(i)), t = (i) => (i % 5 ? `t${i % 300}` : id), words = "The lamp went out and nobody asked why. ".repeat(12);
-    const puts = { titles: many(300, (i) => ({ id: `t${i}`, title: `Story number ${i}`, author: "Someone", format: "serial", status: i % 10 ? "completed" : "reading", ongoing: true, unit: "chapter", length: null, position: p(400), link: "", cover: "", createdAt: stamp(i), startedAt: null, finishedAt: null, updatedAt: stamp(i) })),
+    const puts = { titles: many(300, (i) => ({ id: `t${i}`, title: `Story number ${i}`, author: "Someone", format: "serial", status: ["reading", "planned", "paused"][i % 10] ?? "completed", tags: ["Fantasy", "Mystery", "War", "Romance"].slice(i % 4).concat(`Tag ${i % 80}`, `Mood ${i % 25}`).map((name) => ({ kind: "genre", name })), ongoing: true, unit: "chapter", length: null, position: p(400), link: "", cover: "", createdAt: stamp(i), startedAt: null, finishedAt: null, updatedAt: stamp(i) })),
       sessions: many(20000, (i) => ({ id: `s${i}`, titleId: `t${i % 300}`, unit: "chapter", from: p(i % 300), to: p(i % 300 + 2), startedAt: stamp(i), endedAt: stamp(i), updatedAt: stamp(i) })),
-      journal: many(5000, (i) => ({ id: `j${i}`, titleId: `t${i % 300}`, kind: "thought", body: `${i} ${words}`, position: p(i % 400), unit: "chapter", rating: null, outcome: null, createdAt: stamp(i), updatedAt: stamp(i) })),
+      journal: many(5000, (i) => ({ id: `j${i}`, titleId: `t${i % 300}`, kind: i < 300 ? "review" : "thought", body: `${i} ${words}`, position: p(i % 400), unit: "chapter", rating: i < 300 ? i % 5 + 1 : null, outcome: null, createdAt: stamp(i), updatedAt: stamp(i) })),
       discussions: many(2000, (i) => ({ id: `d${i}`, titleId: t(i), unit: "chapter", at: i % Math.min(400, last), kind: "exchange", topic: "theories", question: `Question ${i}?`, body: words.repeat(6), entry_id: null, parent: null, createdAt: stamp(i), updatedAt: stamp(i) })) };
     await new Promise((done, failed) => { indexedDB.open("codex-phone").onsuccess = (e) => { const db = e.target.result, tx = db.transaction(Object.keys(puts), "readwrite"); for (const [s, rs] of Object.entries(puts)) for (const r of rs) tx.objectStore(s).put(r); tx.oncomplete = () => { db.close(); done(); }; tx.onerror = failed; }; });
     const time = async (what, work, most = 3000) => { const from = performance.now(); await work(); const ms = Math.round(performance.now() - from); log.push(`${what}: ${ms} ms`); if (ms > most) throw new Error(`${what} takes ${ms} ms`); }, main = (test) => until(() => test(doc().querySelector("main")), "a screen"), link = encodeURIComponent(id);
     await load(); await main((m) => m.querySelector(".lead"));  // The browser is still busy with the writes above.
     await time("Open the app", async () => { await load(); await main((m) => m.querySelector(".lead")); });
     await time("Finish a chapter", async () => { const n = doc().querySelector(".position b").textContent; pick("button", "Finished").click(); await until(() => doc().querySelector(".position b").textContent !== n, "the next chapter"); });
-    for (const [what, hash, test] of [["Library", "#/library", (m) => m.querySelectorAll(".rows li").length > 300], ["Journal", "#/journal", (m) => m.querySelectorAll(".entry").length], ["History", "#/history", (m) => m.querySelector(".calendar")], ["Title with a large codex", `#/title/${link}`, (m) => m.querySelector(".hero")], ["Codex, first time", `#/codex/${link}`, (m) => m.querySelector(".when")],
+    for (const [what, hash, test] of [["Library", "#/library", (m) => m.querySelectorAll(".rows li").length > 300], ["Journal", "#/journal", (m) => m.querySelectorAll(".entry").length], ["History", "#/history", (m) => m.querySelector(".calendar")], ["What to read next", "#/discover", (m) => m.querySelector(".card")], ["Your taste", "#/taste", (m) => m.querySelectorAll(".record").length > 50], ["Title with a large codex", `#/title/${link}`, (m) => m.querySelector(".hero")], ["Codex, first time", `#/codex/${link}`, (m) => m.querySelector(".when")],
       ["One chapter back", null, (m) => m.querySelector(".when.past")], ["Discussions", `#/talk/${link}`, (m) => m.querySelector(".topics")]]) await time(what, async () => { if (hash) go(hash); else await tap("One chapter back"); await main(test); });
     await tap("Now"); await time("Panel for asking", async () => { await tap("Refresh my memory"); await until(() => doc().querySelector("dialog details textarea").value, "the text"); }); await tap("Close"); await closed();
     go("#/settings"); await time("Export and check", async () => { (await until(() => pick("main button", "Export"), "Export")).click(); await sees("can be read back"); }, 6000);
@@ -462,10 +463,67 @@ const runs = {
     }
     localStorage.removeItem("theme");
   },
+  // From rated and tagged stories to the next one, with every conclusion open to correction.
+  async discovery() {
+    const add = async (name, status) => { go("#/library"); await tap("Add a title"); await fill("Title", name); await tap(status); pick("dialog button[type=submit]", "Add").click(); await closed(); await sees(name); await until(() => pick("button", "Add tags"), "its page"); return win().location.hash; };
+    const tag = async (...names) => { await tap(pick("main button", "Edit tags") ? "Edit tags" : "Add tags"); for (const [kind, name] of names) { await tap(kind); await fill(kind === "Personal tags" ? "Your own tag" : `Add a ${kind.toLowerCase().slice(0, -1)}`, name); await tap("Add"); await until(() => [...doc().querySelectorAll("dialog button")].some((b) => named(b).toLowerCase() === `remove ${name}`.toLowerCase()), `the tag ${name}`); } await tap("Save"); await closed(); };
+    const rate = async (n) => { await tap("Your rating"); await until(() => pick("dialog button", String(n)), "ratings"); await tap(String(n)); doc().querySelector("dialog textarea").value = "SECRET-ENDING"; await tap("Save"); await closed(); await sees(`${n} of 5`); };
+    await load(); clipboard(); go("#/discover"); await sees("not enough to go on yet"); await sees("Your planned list is empty"); go("#/taste"); await sees("nothing can be said about your taste"); log.push("with nothing recorded, nothing is concluded");
+    const first = await add("Quiet Harbour", "Completed"); await tag(["Genres", "Fantasy"], ["Moods", "Cosy"], ["Personal tags", "Tablet shelf"]); await rate(5);
+    await tap("Why you finished"); await tap("Enjoyed it to the end"); await fill("In your own words", "SECRET-NOTE"); await tap("Save"); await closed(); await sees("Enjoyed it to the end. SECRET-NOTE");
+    go("#/taste"); await sees("Too little to say (2)"); check(!doc().body.innerText.includes("You seem to like"), "one rating is not a pattern");
+    await add("The Tin Lantern", "Completed"); await tap("Add tags"); await until(() => pick("dialog button", "Add Fantasy"), "a tag used before"); await tap("Add Fantasy"); await tap("Moods"); await tap("Add Cosy"); await tap("Save"); await closed(); await sees("Fantasy"); await rate(4); log.push("tags used before take one tap");
+    const next = await add("Paper Moons", "Planned"); await tag(["Genres", "fantasy"], ["Moods", "Cosy"]); check(doc().querySelector("main .tags").textContent.includes("Fantasy"), "typing a known tag finds it, whatever the spelling"); await tap("Why it interests you"); await tap("The premise"); await tap("Save"); await closed(); await sees("The premise");
+    await add("Bare Shelf", "Planned"); const left = await add("Stone Winter", "Dropped"); await tag(["Genres", "Horror"]); await tap("Why you dropped it"); await tap("The pace"); await tap("Save"); await closed(); await sees("The pace");
+    const paused = await add("Half Bridge", "Paused"); await tap("Why you paused"); await tap("No time"); await tap("Save"); await closed(); await sees("No time");
+
+    go("#/library"); await tap("What to read next"); await sees("Fits what you like"); const cards = () => [...doc().querySelectorAll("main .card .name")].map((a) => a.textContent).join();
+    check(cards() === "Paper Moons,Bare Shelf,Half Bridge", `the best fit comes first (${cards()})`); await sees("You rated Quiet Harbour and The Tin Lantern 4 or 5"); await sees("Shares Fantasy and Cosy with"); await sees("Too little to say"); await sees("Why you paused: no time"); check(!doc().body.innerText.includes("SECRET"), "no note is shown among suggestions");
+    await tap("Filter"); await tap("Cosy"); await tap("Show"); await closed(); await until(() => cards() === "Paper Moons", "the filter"); await tap("Clear"); await until(() => cards().includes("Bare Shelf"), "everything again");
+    await tap("Filter"); await tap("Short"); await tap("Show"); await closed(); await sees("3 more are not shown"); await tap("Clear"); log.push("a missing length is not taken for a wrong one");
+
+    await tap("Your taste"); await sees("You seem to like"); await tap("Fantasy"); await sees("What do you say?"); await tap("I would rather not"); await closed(); await sees("points the other way"); go("#/discover"); await sees("Something for, something against");
+    go("#/taste"); await tap("Fantasy"); await tap("Draw no conclusion"); await closed(); await sees("You asked for no conclusion"); await tap("Fantasy"); await tap("Go by my ratings again"); await closed(); await until(() => !doc().body.innerText.includes("You asked for no conclusion"), "the ratings speaking again");
+    await tap("Say what you like"); await tap("Themes"); await tap("Add Found family"); await tap("Save"); await closed(); await sees("Found family"); await sees("You said so"); await load(); go("#/taste"); await sees("Found family"); log.push("every conclusion can be corrected, and corrections are kept");
+
+    clipboard(); go("#/discover"); await tap("Ask an assistant"); await fill("What are you in the mood for?", "Something finished"); const text = () => doc().querySelector("dialog details textarea[rows='12']").value;
+    check(text().includes("Quiet Harbour") && text().includes("No spoilers") && text().includes("Something finished") && !text().includes("Stone Winter") && !/SECRET|Tablet|of 5\)/.test(text()), "the text holds only what is chosen");
+    const boxes = () => [...doc().querySelectorAll("dialog label.switch")], box = (name) => boxes().find((l) => l.textContent.startsWith(name)).querySelector("input"); box("Stories you enjoyed").checked && box("Stories you enjoyed").click(); check(!text().includes("STORIES I ENJOYED"), "a part can be left out"); box("Stories you enjoyed").click(); box("Why you dropped").click(); box("The ratings themselves").click();
+    check(text().includes("Quiet Harbour (5 of 5)") && text().includes("Stone Winter: the pace") && !text().includes("SECRET"), "and others added"); boxes().find((l) => l.textContent === "Quiet Harbour").querySelector("input").click(); check(!text().includes("Quiet Harbour"), "down to one story");
+    await tap("Close"); await closed(); await tap("Ask an assistant"); await until(() => labelled("What are you in the mood for?")?.value === "Something finished", "the wish being kept"); check(!text().includes("Quiet Harbour"), "choices are remembered"); await tap("Copy"); await sees("Ideas from an assistant"); check(copied.includes("Something finished"), "it is copied");
+    pasted = "Here:\n1. **1984** | George Orwell | genre: Science fiction | Bleak\n2. Paper Moons | Someone | | again\n3. <b>Odd</b> | Nobody | mood: Cosy | why"; await paste(); await tap("Show the suggestions"); await sees("Already in your library, planned"); await sees("can be made up"); await sees("<b>Odd</b>"); check(pick("dialog button", "Choose what to add").disabled, "nothing is chosen for the reader");
+    box("<b>Odd</b>").click(); [...doc().querySelectorAll("dialog .card")].at(-1).querySelectorAll("input")[1].click(); await tap("Add 1 to planned"); await closed(); await sees("<b>Odd</b>"); await sees("Check that it exists"); await sees("release status not checked"); check(!doc().body.innerText.includes("1984"), "only what was chosen is added");
+    await tap("Add an idea"); await fill("Title", "From A Friend"); await tap("Add to planned"); await sees("1 added"); await fill("Title", "paper moons"); await sees("You already have Paper Moons"); await tap("Close"); await closed(); await sees("From A Friend");
+    [...doc().querySelectorAll("main .card")].find((c) => c.textContent.includes("Paper Moons")).querySelector(".primary").click(); await sees("on your Reading screen"); await until(() => !cards().includes("Paper Moons"), "it leaving the list"); await tap("Undo"); await until(() => cards().includes("Paper Moons"), "it coming back");
+
+    go(paused); await tap("Finished chapter 1"); await position(1); await sees("Earlier reasons"); check(!pick("main button", "Why you paused"), "a reason ends with the pause"); await tap("Undo"); await until(() => pick("main button", "Why you paused")?.textContent.includes("No time"), "and returns with it");
+    go(first); await tap("Stories with the tag Cosy"); await until(() => doc().querySelector(".filtered"), "the library narrowed down"); const rows = () => doc().querySelectorAll("main .rows a").length; check(rows() === 4, `a tag leads to its stories (${rows()})`); await tap("Filter"); await tap("4 or 5"); await tap("Show"); await closed(); check(rows() === 2, "filters combine"); await tap("Clear"); await until(() => rows() > 4, "all of them");
+    let file; const make = win().URL.createObjectURL; win().URL.createObjectURL = (b) => { file = b; return make.call(win().URL, b); }; go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await sees("can be read back"); await tap("Save as a file"); await until(() => file, "a file"); await tap("Close"); await closed(); const saved = await file.text();
+    await choose(saved); await sees("Everything in this file is already here"); await tap("Close"); await closed(); go(first); await tap("Edit"); await tap("Delete this title"); await tap("Delete"); await until(() => win().location.hash === "#/library", "it being deleted"); await choose(saved); await tap("Bring back"); await tap("Import "); await closed(); go(first); await sees("SECRET-NOTE"); await sees("Cosy"); log.push("tags, reasons and tastes come back from a file");
+    go("#/settings"); await tap("Try a demo story"); await sees("made-up story"); check(!pick("main button", "Add tags"), "the demo has no tags"); go("#/taste"); await sees("Drawn from 2 rated stories"); go(next); await sees("Paper Moons"); go(left); await sees("Stone Winter");
+    await kept();
+  },
+  async discoveryoffline() {
+    await load(); go("#/discover"); await sees("Fits what you like"); await sees("You rated Quiet Harbour and The Tin Lantern 4 or 5"); await tap("Your taste"); await sees("Found family"); log.push("all of it works without a connection");
+  },
+  async discoverylayout() {
+    await load(); const title = `#/title/${encodeURIComponent((await new Promise((done) => { indexedDB.open("codex-phone").onsuccess = (e) => { const all = e.target.result.transaction("titles").objectStore("titles").getAll(); all.onsuccess = () => { e.target.result.close(); done(all.result); }; }; })).find((t) => t.title === "Quiet Harbour").id)}`;
+    for (const [width, height, size] of [[320, 568, ""], [375, 667, ""], [430, 932, ""], [320, 568, "23px"]]) for (const theme of ["light", "dark"]) {
+      localStorage.setItem("theme", theme); Object.assign(frame, { width, height }); await load(); doc().documentElement.style.fontSize = size;
+      const where = `${width} ${size} ${theme}`, look = async (hash, names) => { go(hash); await until(() => win().location.hash === hash && doc().querySelector("main").children.length, hash); await pause(60); layout(`${where} ${hash.slice(0, 10)}`); for (const name of names) { await tap(name); await until(() => doc().querySelector("dialog[open]"), name); doc().querySelectorAll("dialog details").forEach((d) => { d.open = true; }); await pause(260); fits(doc().querySelector("dialog"), `${where} ${name}`); layout(`${where} ${name}`); await tap("Close"); await closed(); } };
+      await look("#/discover", ["Filter", "Ask an assistant", "Add an idea", "Paste an assistant's list"]); await look("#/taste", ["Say what you like", "Cosy"]); await look(title, ["Edit tags", "Your rating", "Why you finished"]); await look("#/library", ["Filter"]);
+    }
+    localStorage.removeItem("theme");
+  },
   async upgrade() { await older(1); },
   async upgradesecond() { await older(2); },
+  // Version 1.0.0, which many months of reading may be stored with.
+  async upgradefourth() {
+    await older(4); go("#/library"); await tap("Old"); await sees("4 of 5"); await sees("Not noted"); await tap("Add tags"); await tap("Add Fantasy"); await tap("Save"); await closed(); await sees("Fantasy"); go("#/taste"); await tap("Say what you like"); await tap("Add Mystery"); await tap("Save"); await closed(); await sees("You said so");
+    await load(); go("#/taste"); await sees("Drawn from 1 rated story, 1 of them with tags"); await sees("Mystery"); go("#/library"); await tap("Old"); await sees("Fantasy"); await sees("Kept thought"); await tap("Discuss"); await sees("A kept question"); log.push("ratings from before count, and tags can be added");
+  },
   async update() {
-    await load(); await sees("A new version is ready");
+    await load(); await until(() => doc().body.innerText.includes("A new version is ready"), "the offer of a new version", 1200);  // The browser takes several seconds to fetch it.
     const old = win(); old.marker = true;
     await tap("Update");
     await until(() => !win().marker && doc().querySelector(".tabs"), "the new version starting");
