@@ -45,6 +45,12 @@ export function look(records, progress, at = progress) {
   return project(at, gate(records, at));
 }
 
+// Import summaries use the same boundary as the codex, including the entries a fact depends on.
+export function visibleKnowledge(world, added, progress) {
+  const view = gate(gather(world, added), progress);
+  return new Set([...view.entities, ...view.assertions, ...view.duplicates].map((r) => r.id));
+}
+
 function gate(records, at) {
   const reached = (n) => n <= at, all = new Map(records.entities.map((e) => [e.id, e]));
   // An entry written down twice is met when the first of the two is.

@@ -220,15 +220,30 @@ const runs = {
     const text = await blob.text(), changed = (change) => { const f = JSON.parse(text); change(f); return JSON.stringify(f); };
     await choose(changed((f) => { f.journal[0].body = "older words"; f.journal[0].updatedAt = "2020-01-01T00:00:00.000Z"; })); await sees("1 older than yours, not used"); check(!pick("button", "Import"), "an older version replaces nothing"); await tap("Close"); await closed();
     const later = "2099-01-01T00:00:00.000Z", once = new Date(Date.now() - 60000).toISOString(), newer = changed((f) => { f.journal[0].body = "words from elsewhere"; f.journal[0].updatedAt = later; f.discussions.push({ id: "d5", titleId: f.titles[0].id, unit: "chapter", at: 5, kind: "exchange", topic: "open", question: "Asked at five?", body: "", entry_id: null, parent: null, createdAt: once, updatedAt: once }, { id: "d9", titleId: f.titles[0].id, unit: "chapter", at: 9, kind: "exchange", topic: "open", question: "Asked at nine?", body: "", entry_id: null, parent: null, createdAt: once, updatedAt: once }); });
-    await choose(newer); await sees("1 newer than yours, replacing them"); await tap("Import 3"); await closed(); go("#/journal"); await sees("words from elsewhere"); await tap("Undo"); await sees("words from here"); check(!doc().body.innerText.includes("elsewhere"), "undoing an import brings back what it replaced");
+    const laterNote = changed((f) => { f.journal.push({ ...f.journal[0], id: "desktop-later", position: { chapter: 9 }, body: "Hidden note" }); });
+    const marker = changed((f) => { f.deleted.push({ id: "tastes:cosy", deletedAt: later }); });
+    for (const only of [laterNote, marker]) {
+      await choose(only);
+      const button = await until(() => pick("dialog button[type=submit]", "Import"), "an import without visible counts");
+      check(button.textContent === "Import" && !doc().body.innerText.includes("Hidden note"), "no later note or count is shown");
+      button.click(); await closed(); await sees("Imported.");
+      await tap("Undo");
+      await choose(only);
+      (await until(() => pick("dialog button[type=submit]", "Import"), "the import becoming available again")).click();
+      await closed(); await sees("Imported.");
+      await choose(only); await sees("Everything in this file is already here"); await tap("Close"); await closed();
+    }
+    await choose(newer); await sees("1 newer than yours, replacing them"); await tap("Import 2"); await closed(); go("#/journal"); await sees("words from elsewhere"); await tap("Undo"); await sees("words from here"); check(!doc().body.innerText.includes("elsewhere"), "undoing an import brings back what it replaced");
     await choose(text); await sees("Everything in this file is already here"); await tap("Close"); await closed(); log.push("and leaves no other trace");
-    await choose(newer); await tap("Import 3"); await closed(); go("#/"); await sees("Asked at five?"); check(!doc().body.innerText.includes("Asked at nine?"), "what was asked further on is not mentioned");
+    await choose(newer); await tap("Import 2"); await closed(); go("#/"); await sees("Asked at five?"); check(!doc().body.innerText.includes("Asked at nine?"), "what was asked further on is not mentioned");
     await tap("Change position"); (await until(() => doc().querySelector("dialog input"), "the position")).value = "4"; await tap("Save"); await closed(); await position(4); await until(() => !doc().body.innerText.includes("Asked at five?"), "it leaving with the step back"); await tap("Undo"); await position(5); await sees("Asked at five?");
     await tap("Two Copies"); await tap("Edit"); await tap("Delete this title"); await tap("Delete"); await until(() => win().location.hash === "#/library", "it being deleted"); await tap("Undo"); await sees("Two Copies");
     await choose(newer); await sees("Everything in this file is already here"); check(!doc().body.innerText.includes("deleted here"), "a deletion taken back is forgotten"); await tap("Close"); await closed();
     await load(); go("#/library"); await sees("Two Copies"); go("#/journal"); await sees("words from elsewhere");
     const again = win().URL.createObjectURL; blob = null; win().URL.createObjectURL = (b) => { blob = b; return again.call(win().URL, b); };
-    go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await tap("Save as a file"); await until(() => blob, "a file"); await tap("I have the file"); await closed(); check(!JSON.parse(await blob.text()).deleted.length, "nor does it leave in a file");
+    go("#/settings"); (await until(() => pick("main button", "Export"), "Export")).click(); await tap("Save as a file"); await until(() => blob, "a file"); await tap("I have the file"); await closed();
+    const restored = JSON.parse(await blob.text());
+    check(restored.journal.some((e) => e.id === "desktop-later") && restored.deleted.length === 1 && restored.deleted[0].id === "tastes:cosy", "the later note and deletion marker survive export");
     await sees("Nothing has changed since"); await tap("Try a demo story"); await sees("made-up story"); await tap("Finished chapter 7"); await position(7); go("#/settings"); await sees("Nothing has changed since"); log.push("trying the demo asks for no new export");
   },
   // Storage that fails: nothing is half saved, and the reader is told.
@@ -454,7 +469,12 @@ const runs = {
     await tap("Back"); await until(() => doc().querySelector(".topics"), "the workspace"); check([...doc().querySelectorAll(".rows small")].filter((s) => s.textContent.startsWith("Waiting for an answer")).length === 1, "copying again asks only once");
   },
   async companionlayout() {
-    await load(); go("#/library"); await tap("The Lantern Road"); await tap("Discuss"); await until(() => doc().querySelector(".topics"), "the workspace"); const home = win().location.hash, links = [...doc().querySelectorAll(".rows a")].map((a) => a.getAttribute("href"));
+    await load(); go("#/library");
+    // The Reading screen also has a Discuss button. Wait for the title's link through both navigation steps.
+    (await until(() => pick("main .rows a", "The Lantern Road"), "the library row")).click();
+    (await until(() => pick("main a", "Discuss"), "the title's discussion link")).click();
+    await until(() => doc().querySelector(".topics"), "the workspace");
+    const home = win().location.hash, links = [...doc().querySelectorAll(".rows a")].map((a) => a.getAttribute("href"));
     for (const [width, height] of [[320, 568], [430, 932]]) for (const theme of ["light", "dark"]) {
       localStorage.setItem("theme", theme); Object.assign(frame, { width, height }); await load();
       for (const hash of [home, home.replace("talk", "title"), ...links]) { go(hash); await until(() => doc().querySelector("main").children.length, hash); await pause(60); layout(`${width} ${theme} ${hash.slice(0, 9)}`); }

@@ -69,18 +69,19 @@ function librarySheet(plan) {
   let result, button;
   const draw = () => {
     result = plan(choice);
-    const { puts, counts, notes, questions } = result, some = STORES.some((s) => puts[s].length), total = STORES.reduce((n, s) => n + counts[s].added + counts[s].updated, 0);
+    const { hasWrites, counts, notes, questions } = result;
+    const total = STORES.reduce((n, s) => n + counts[s].added + counts[s].updated, 0);
     const line = (s) => {
       const c = counts[s], parts = [c.added && `${c.added} new`, c.updated && `${c.updated} newer than yours, replacing them`, c.older && `${c.older} older than yours, not used`, c.kept && `${c.kept} already here`].filter(Boolean);
       return parts.length > 0 && h("li", {}, `${WORDS[s][1][0].toUpperCase()}${WORDS[s][1].slice(1)}: ${parts.join(", ")}`);
     };
     const gone = STORES.filter((s) => counts[s].deleted).map((s) => `${counts[s].deleted} ${WORDS[s][counts[s].deleted === 1 ? 0 : 1]}`);
     details.replaceChildren(...[
-      h("p", {}, some ? "The newest version of each record is used. Nothing of yours is removed." : questions.deleted ? "Everything else in this file is already here." : "Everything in this file is already here."),
+      h("p", {}, hasWrites ? "Import saves the changes in this file. Counts cover only what you can see at your place." : questions.deleted ? "Everything else in this file is already here." : "Everything in this file is already here."),
       h("ul", { class: "bullets" }, STORES.map(line)),
       questions.deleted && h("div", { class: "field" }, h("span", { class: "label" }, `The file also holds what you deleted here: ${gone.join(", ")}.`), chips("What you deleted", { keep: "Leave deleted", back: "Bring back" }, choice.deleted ?? "keep", (k) => { choice.deleted = k; draw(); })),
       ...notes.map((n) => h("p", { class: "hint" }, n))].filter(Boolean));
-    if (button) { button.textContent = total ? `Import ${total}` : "Import"; button.hidden = !some; }
+    if (button) { button.textContent = total ? `Import ${total}` : "Import"; button.hidden = !hasWrites; }
   };
   const panel = sheet("Import", (close) => form("Import", async () => { const undo = await bring(result.puts); close(); toast("Imported.", "Undo", undo); }, details));
   button = panel.querySelector("button[type=submit]");

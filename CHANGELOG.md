@@ -18,6 +18,9 @@ On the branch `phase-4a`. The published app is 1.0.0.
 - Opening the app no longer stays blank when the browser does not answer the first request for its storage. It asks again.
 - A new version found while the app is still starting is offered at once, not only the next time it opens.
 - File format and storage version 5. Older files are still read, and take away no tags.
+- Personal tags stay out of assistant requests, including filters. Reviews with the same time give one consistent rating.
+- Imports keep verified knowledge when a copy disagrees and omit later records from counts. Deletion markers and later
+  notes can be imported on their own. Long tag identifiers survive deletion and export.
 
 ## 1.0.0 (2026-12-28)
 

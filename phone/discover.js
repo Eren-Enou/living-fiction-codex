@@ -97,7 +97,7 @@ export const PARTS = {
 export function material(titles, known) {
   const own = [...mine(titles)].sort(byTitle), by = (t) => (t.author ? `${t.title} by ${t.author}` : t.title), row = (t) => ({ id: t.id, name: t.title, line: by(t) });
   const rated = (test) => own.filter((t) => test(known.rated.get(t.id) ?? 0)).sort((a, b) => known.rated.get(b.id) - known.rated.get(a.id)).map((t) => ({ ...row(t), rating: known.rated.get(t.id) }));
-  const taste = (stance, words) => known.all.filter((e) => e.stance === stance).map((e) => ({ id: `${stance}:${e.key}`, name: `${words}: ${e.name}`, line: `${words}: ${e.name} (${TAGS[e.kind].toLowerCase()}, ${e.source === "said" ? "I said so" : "judging by my ratings"})` }));
+  const taste = (stance, words) => known.all.filter((e) => e.kind !== "own" && e.stance === stance).map((e) => ({ id: `${stance}:${e.key}`, name: `${words}: ${e.name}`, line: `${words}: ${e.name} (${TAGS[e.kind].toLowerCase()}, ${e.source === "said" ? "I said so" : "judging by my ratings"})` }));
   return { liked: rated((r) => r >= LIKED), disliked: rated((r) => r && r <= DISLIKED), tastes: [...taste("like", "Likes"), ...taste("avoid", "Avoids")],
     left: own.map((t) => [t, reason(t, "dropped")]).filter(([t, r]) => t.status === "dropped" && r?.picks.length).map(([t, r]) => ({ ...row(t), line: `${by(t)}: ${list(wordsFor(r).map((w) => w.toLowerCase()))}` })),
     have: own.map(row) };
@@ -105,8 +105,12 @@ export function material(titles, known) {
 
 const oneLine = (s) => s.replace(/\s+/g, " ").trim();
 // `chosen` holds the pieces the reader left in. `scores` adds the rating to each story.
-export function discoveryRequest({ chosen, scores = false, wish = "", filter = OPEN, names = new Map() }) {
-  const want = describeFilter({ ...filter, rating: "any" }, names), lines = (key) => (chosen[key] ?? []).map((i) => `- ${oneLine(i.line)}${scores && i.rating ? ` (${i.rating} of 5)` : ""}`);
+export function discoveryRequest({ chosen, scores = false, wish = "", filter = OPEN, tags = [] }) {
+  // A filter can outlive its tags. Only include names still known to be public.
+  const names = new Map(tags.filter((t) => t.kind !== "own").map((t) => [t.key, t.name]));
+  const selected = filter.tags.filter((key) => names.has(key));
+  const want = describeFilter({ ...filter, tags: selected, rating: "any" }, names);
+  const lines = (key) => (chosen[key] ?? []).map((i) => `- ${oneLine(i.line)}${scores && i.rating ? ` (${i.rating} of 5)` : ""}`);
   const part = (heading, key) => { const all = lines(key); return all.length ? [`${heading}\n${all.join("\n")}`] : []; };
   return ["I am looking for a new story to read. Suggest up to eight that fit, best fit first.",
     ...(oneLine(wish) ? [`WHAT I WANT NOW\n${wish.trim()}`] : []), ...(want.length ? [`IT SHOULD BE\n${want.map((w) => `- ${w}`).join("\n")}`] : []),

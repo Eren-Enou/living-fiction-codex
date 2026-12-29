@@ -66,6 +66,41 @@ test("an import does not say how many notes wait further on", () => {
   assert.deepEqual([plan.puts.journal.length, plan.counts.journal.added], [2, 1]);
 });
 
+const base = { titleId: title.id, unit: "chapter", createdAt: day(1).toISOString(), updatedAt: day(1).toISOString() };
+const entity = { ...base, id: "e", type: "entity", kind: "character", introduced_in: 1 };
+const named = { ...base, id: "a", type: "assertion", kind: "name", subject_id: "e", object_id: null, predicate: "primary", value: "First", known_from: 1, basis: "narrative", links: [] };
+const library = (record) => file({ ...full, knowledge: [entity, record] });
+
+test("a newer copy cannot replace verified wording or strip AI provenance", () => {
+  const changed = { ...named, value: "Second", updatedAt: day(2).toISOString() };
+  for (const old of [named, { ...named, origin: "ai", checked: true }, { ...named, origin: "ai", checked: false }]) {
+    const plan = merge(library(old), library(changed));
+    assert.deepEqual(plan.puts.knowledge, []);
+    assert.match(plan.notes.join(), /kept/);
+  }
+  const pending = { ...named, origin: "ai", checked: false };
+  assert.deepEqual(merge(library(pending), library({ ...changed, origin: "ai", checked: false })).puts.knowledge.map((r) => r.value), ["Second"]);
+});
+
+test("a backup cannot move a record to a different story by reusing its id", () => {
+  const other = newTitle({ title: "Other" }, day(1));
+  const incoming = file({ ...empty, titles: [other], journal: [{ ...a, titleId: other.id, updatedAt: day(4).toISOString() }] });
+  assert.deepEqual(merge(full, incoming).puts.journal, []);
+});
+
+test("import counts and deletion questions exclude later records, even when progress moves back", () => {
+  const future = { ...named, known_from: 99 };
+  const copy = library(future);
+  const plan = merge(full, copy);
+  assert.equal(plan.counts.knowledge.added, 1);
+  assert.equal(plan.puts.knowledge.length, 2);
+  const deleted = { ...full, deleted: [gone("knowledge", future, 4)] };
+  assert.equal(merge(deleted, copy).questions.deleted, false);
+  const earlier = { ...title, position: { ...title.position, chapter: 0 }, updatedAt: day(4).toISOString() };
+  const back = merge(full, { ...copy, titles: [earlier] });
+  assert.equal(back.counts.knowledge.added, 0);
+});
+
 test("damaged records of deletions and kept questions are refused", () => {
   const preset = { id: "p", topic: "open", text: "Why?", createdAt: day(1).toISOString(), updatedAt: day(1).toISOString() };
   assert.deepEqual(file({ ...empty, presets: [preset] }).presets, [preset]);

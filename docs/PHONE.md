@@ -134,6 +134,7 @@ can be taken back. See [differences from the desktop](EXTRACTION.md#on-the-phone
 | Personal tags | Nothing. They are for keeping order |
 | The demo story | Nothing |
 
+When two reviews have the same creation time, the first in journal order supplies the rating everywhere.
 Tendencies always name their stories. There are no percentages or scores. When the reader likes most of what they rate, the
 screens say that ratings tell stories apart only a little.
 
@@ -152,6 +153,8 @@ from an idea has no release status until the reader edits it.
 The reader copies a text, as everywhere. It is made from ratings, tags and picked reasons only, each part and each story can be left out,
 and disliked stories, ratings, reasons and the full library are out until chosen. **Journal, reviews, notes, personal tags and position are
 never in it.** It forbids spoilers, also about the stories named, and asks for nothing made up. Neither can be enforced.
+The request includes only filters for tags still in use and excludes personal tags. If two libraries classify the same tag
+differently and either calls it personal, it stays personal.
 
 A pasted list is untrusted. Each suggestion is shown with a warning that it may not exist, nothing is chosen beforehand, and tags are
 taken over only if asked.
@@ -181,11 +184,14 @@ refuses a version 5 file and says to update. **The file is not encrypted.** It i
 | The file has | What happens |
 |---|---|
 | Something new | It is added |
-| A newer version of a record | It replaces the one here. The panel counts these first |
+| A newer version of a record | It replaces the one here unless it conflicts with verified knowledge or belongs to a different story |
 | An older version | It is not used, and counted |
 | Something deleted here since | It asks. Default: leave it deleted |
 | Deletions made elsewhere | They are remembered, so older files do not bring those back. They never delete anything here |
-| Story records that do not fit the ones here | The ones here stay, and the panel says so |
+| Story records that do not fit the ones here | The phone keeps its story records together. The panel reports conflicts the reader can see |
+
+The import summary uses the earlier reading position from the phone and the file. Later records stay out of the counts.
+The Import button works even for a file containing only deletion markers or later notes.
 
 Newer means a later `updatedAt`, so a phone with a wrong clock can win or lose unfairly. An import is one write, and *Undo* takes it back
 whole. A deletion is kept as an id and a time, without content. **Deletions made before 1.0 left no mark**, so files from

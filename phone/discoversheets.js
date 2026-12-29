@@ -122,7 +122,7 @@ export function requestSheet(filter) {
   const pieces = material(titles(), known()), saved = drafts.get("discovery") ?? {}, on = { ...START, ...saved.on }, out = new Set(saved.out ?? []);
   const wish = h("textarea", { rows: 3, value: saved.wish ?? "", placeholder: "Something finished and hopeful, for a holiday" }), keep = () => drafts.set("discovery", { wish: wish.value, on, out: [...out] });
   const chosen = () => Object.fromEntries(Object.entries(pieces).map(([key, items]) => [key, on[key] ? items.filter((i) => !out.has(`${key}:${i.id}`)) : []]));
-  const text = preview(() => discoveryRequest({ chosen: chosen(), scores: on.scores, wish: wish.value, filter, names: filterNames() }));
+  const text = preview(() => discoveryRequest({ chosen: chosen(), scores: on.scores, wish: wish.value, filter, tags: vocabulary(titles()) }));
   wish.addEventListener("input", () => { keep(); text.draw(); });
   const part = (key) => {
     const [name, hint] = PARTS[key], items = pieces[key], box = h("input", { type: "checkbox", checked: on[key] && items.length > 0, disabled: !items.length }), count = h("small", {});

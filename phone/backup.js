@@ -1,6 +1,6 @@
 // Files in and out. Everything read here is untrusted: it is checked field by field and rebuilt.
 
-import { ENTRY_KINDS, BASES, MODES } from "./knowledge.js";
+import { ENTRY_KINDS, BASES, MODES, visibleKnowledge } from "./knowledge.js";
 import { FORMATS, KINDS, OUTCOMES, STATUS, UNITS, fold, isPosition, reached, webLink } from "./model.js";
 import { Damaged, checkAdded, checkWorld } from "./worldfile.js";
 import { MAX_RECORDS, clean } from "./extraction.js";
@@ -13,6 +13,7 @@ import { MOST_TAGS, STANCES, TAGS, WHY, addTag, tasteId, withDetails } from "./t
 export const FORMAT = "codex-phone", VERSION = 5;  // 2 added `knowledge`, and `source` in a world. 3 added `discussions` and `batches`, 4 `presets` and `deleted`, 5 `tastes`, and `tags` and `reasons` in a title. Older ones are still read.
 export const STORES = ["titles", "sessions", "journal", "worlds", "knowledge", "discussions", "batches", "presets", "tastes"];
 export const ALL = [...STORES, "deleted"];  // `deleted` holds which records were deleted and when: [{ id: "journal:…", deletedAt }].
+const MAX_TASTE_ID = 4096;
 
 export const exportDocument = (records, now) => ({
   format: FORMAT, version: VERSION, exportedAt: now.toISOString(),
@@ -61,7 +62,7 @@ const time = (r, k, optional) => {
   need(typeof r[k] === "string" && !Number.isNaN(Date.parse(r[k])), k);
   return new Date(r[k]).toISOString();  // One form, so that times can be compared as text.
 };
-const pick = (r, k, choices, optional) => { if (optional && (r[k] ?? null) === null) return null; need(Object.hasOwn(choices, r[k]), k); return r[k]; };
+const pick = (r, k, choices, optional) => { if (optional && (r[k] ?? null) === null) return null; need(typeof r[k] === "string" && Object.hasOwn(choices, r[k]), k); return r[k]; };
 const flag = (r, k) => { need(typeof r[k] === "boolean", k); return r[k]; };
 const point = (r, k) => { need(isPosition(r[k]), k); return r[k]; };
 const position = (r, k) => {
@@ -76,7 +77,7 @@ const reasons = (found) => {
   need(Array.isArray(found) && found.length <= 1000, "reasons");
   return found.map((r) => {
     const event = pick(object(r), "event", WHY);
-    need(Array.isArray(r.picks) && r.picks.every((p) => Object.hasOwn(WHY[event], p)), "a reason");
+    need(Array.isArray(r.picks) && r.picks.every((p) => typeof p === "string" && Object.hasOwn(WHY[event], p)), "a reason");
     return { event, picks: [...new Set(r.picks)], note: text(r, "note", 4000), at: time(r, "at"), ...(r.past === true && { past: true }) };
   });
 };
@@ -132,10 +133,16 @@ const CLEAN = {
   presets: (r) => ({ id: name(r, "id"), topic: pick(r, "topic", TOPICS), text: text(r, "text", 4000), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") }),
   tastes: (r) => {
     const word = name(r, "name");
-    need(r.id === tasteId(word), "id");  // One for each tag.
-    return { id: r.id, name: word, kind: pick(r, "kind", TAGS), stance: pick(r, "stance", STANCES), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
+    const kind = pick(r, "kind", TAGS);
+    need(kind !== "own" && r.id && r.id === tasteId(word) && r.id.length <= MAX_TASTE_ID, "a preference");
+    return { id: r.id, name: word, kind, stance: pick(r, "stance", STANCES), createdAt: time(r, "createdAt"), updatedAt: time(r, "updatedAt") };
   },
-  deleted: (r) => { const id = text(r, "id", 600), at = id.indexOf(":"); need(STORES.includes(id.slice(0, at)) && id.length > at + 1, "id"); return { id, deletedAt: time(r, "deletedAt") }; },
+  deleted: (r) => {
+    // Normalization can expand a single character into many code points.
+    const id = text(r, "id", MAX_TASTE_ID + "tastes:".length), at = id.indexOf(":"), store = id.slice(0, at);
+    need(STORES.includes(store) && id.length > at + 1 && (store === "tastes" || id.length <= 600), "id");
+    return { id, deletedAt: time(r, "deletedAt") };
+  },
 };
 
 export const worldId = (titleId) => `${titleId}-world`;
@@ -236,6 +243,14 @@ export function planWorld(current, world, now, choice = {}) {
 const table = (world, t) => world.tables[t] ?? [];
 const loses = (old, next) => ["entities", "assertions"].some((t) => { const ids = new Set(table(next, t).map((r) => r.id)); return table(old, t).some((r) => !ids.has(r.id)); });
 
+function changesVerifiedWorld(old, next) {
+  const byId = new Map(table(next, "assertions").map((r) => [r.id, r]));
+  return table(old, "assertions").some((r) => {
+    const replacement = byId.get(r.id);
+    return r.status === "verified" && (!replacement || changesFact(r, replacement));
+  });
+}
+
 // Are the desktop records that phone records point at still the same ones? Another database may use the same numbers.
 function anchored(added, old, next) {
   const names = (w, id) => table(w, "assertions").filter((a) => a.kind === "name" && a.subject_id === id), get = (w, t, id) => table(w, t).find((r) => r.id === id);
@@ -256,7 +271,31 @@ function anchored(added, old, next) {
 const plain = (r) => JSON.stringify(r, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b) || (JSON.stringify(a).length === JSON.stringify(b).length && plain(a) === plain(b));
 
-// What importing a phone library would do. The newer version of a record wins, and nothing is ever removed.
+function changesFact(old, next) {
+  return ["kind", "subject_id", "object_id", "predicate", "value", "basis", "known_from"].some((key) => old[key] !== next[key]);
+}
+
+// A timestamp cannot verify new wording or turn an assistant's suggestion into a reader's fact.
+function protectedChange(old, next) {
+  if (old.type !== next.type || old.unit !== next.unit) return true;
+  if (old.type !== "assertion") return false;
+  if (old.origin === "ai" && next.origin !== "ai") return true;
+  if (old.basis !== "narrative" || (old.origin === "ai" && !old.checked && !next.checked)) return false;
+  return changesFact(old, next) || !alike(old.links, next.links);
+}
+
+function visibleRecords(records, titles) {
+  const visible = new Set();
+  for (const id of new Set(records.knowledge.map((r) => r.titleId))) {
+    const added = ofTitle(records.knowledge, id);
+    const world = ofTitle(records.worlds, id)[0]?.document;
+    const progress = titles.get(id)?.position[added[0].unit] ?? 0;
+    for (const key of visibleKnowledge(world, added, progress)) visible.add(key);
+  }
+  return visible;
+}
+
+// A newer copy wins unless it conflicts with verified knowledge or belongs to a different story.
 // What was deleted here after the file's version was written stays deleted, unless choice.deleted is "back".
 export function merge(current, incoming, choice = {}) {
   if (incoming.untagged) {
@@ -265,16 +304,38 @@ export function merge(current, incoming, choice = {}) {
   }
   const puts = none(), counts = Object.fromEntries(STORES.map((s) => [s, { added: 0, updated: 0, older: 0, kept: 0, deleted: 0 }])), notes = [], gone = stones(current);
   const kept = new Set(), verdicts = new Map(), lost = new Set(), here = new Set(current.titles.map((t) => t.id)), was = (store, r) => (gone.get(`${store}:${r.id}`) ?? "") >= r.updatedAt;
-  // How many notes wait in chapters the reader has not reached is not said.
-  const byId = new Map([...incoming.titles, ...current.titles].map((t) => [t.id, t])), tells = (store, r) => store !== "journal" || reached(r, byId.get(r.titleId));
+  // Use the earlier position on either side, even when importing a change of progress.
+  const byId = new Map(current.titles.map((t) => [t.id, t]));
+  for (const t of incoming.titles) {
+    const old = byId.get(t.id);
+    const position = old ? Object.fromEntries(Object.keys(UNITS).map((u) => [u, Math.min(old.position[u] ?? 0, t.position[u] ?? 0)])) : t.position;
+    byId.set(t.id, { ...t, position });
+  }
+  const visible = visibleRecords(incoming, byId), existing = visibleRecords(current, byId);
+  const tells = (store, r, keys) => {
+    const title = byId.get(r.titleId);
+    if (store === "journal") return reached(r, title);
+    if (store === "knowledge") return keys.has(r.id);
+    if (store === "batches" || store === "discussions") return r.at <= (title?.position[r.unit] ?? 0);
+    return true;
+  };
+  const shown = new Set(), conflicts = new Set();
   for (const t of incoming.titles) if (!here.has(t.id) && was("titles", t)) lost.add(t.id);
   for (const store of STORES) {
     const mine = new Map(current[store].map((r) => [r.id, r]));
     for (const r of incoming[store]) {
       const old = mine.get(r.id);
       const same = old && alike(old, r), deleted = !old && (was(store, r) || lost.has(store === "titles" ? r.id : r.titleId));
-      if (deleted && tells(store, r)) counts[store].deleted++;
-      verdicts.set(r, !old ? (deleted && choice.deleted !== "back" ? "deleted" : "added") : same ? "kept" : r.updatedAt > old.updatedAt ? "updated" : "older");
+      if (tells(store, r, visible) && (!old || tells(store, old, existing))) shown.add(r);
+      if (deleted && shown.has(r)) counts[store].deleted++;
+      const newer = old && r.updatedAt > old.updatedAt;
+      if (old && (old.titleId !== r.titleId || (newer && store === "knowledge" && protectedChange(old, r)) ||
+        (newer && store === "worlds" && changesVerifiedWorld(old.document, r.document)))) {
+        conflicts.add(r);
+        if (store === "knowledge" || store === "worlds") kept.add(r.titleId);
+        continue;
+      }
+      verdicts.set(r, !old ? (deleted && choice.deleted !== "back" ? "deleted" : "added") : same ? "kept" : newer ? "updated" : "older");
     }
   }
   // Story records only make sense together. If the two sides do not fit, the ones here stay.
@@ -289,17 +350,26 @@ export function merge(current, incoming, choice = {}) {
     } catch (problem) {
       if (!(problem instanceof Damaged)) throw problem;
       kept.add(id);
-      notes.push(`The story records for ${title} do not fit with the ones here, so yours were kept.`);
+      if (incoming.worlds.some((r) => r.titleId === id) || incoming.knowledge.some((r) => r.titleId === id && shown.has(r))) {
+        notes.push(`The story records for ${title} do not fit with the ones here, so yours were kept.`);
+      }
     }
   }
   for (const store of STORES) for (const r of incoming[store]) {
-    const does = kept.has(r.titleId) && ["worlds", "knowledge", "batches"].includes(store) ? "kept" : verdicts.get(r);
+    const does = conflicts.has(r) || (kept.has(r.titleId) && ["worlds", "knowledge", "batches"].includes(store)) ? "kept" : verdicts.get(r);
     if (["added", "updated"].includes(does)) puts[store].push(r);
-    if (does !== "deleted" && tells(store, r)) counts[store][does]++;
+    if (does !== "deleted" && shown.has(r)) counts[store][does]++;
   }
+  if ([...conflicts].some((r) => shown.has(r))) notes.push("Some records conflict with verified knowledge or belong to another story. Your copies were kept.");
   // Deletions travel too, for things that are not here. Then an even older file does not bring them back.
-  const present = new Set(STORES.flatMap((s) => [...current[s], ...puts[s]].map((r) => `${s}:${r.id}`))), still = (incoming.deleted ?? []).filter((d) => present.has(d.id)).length;
+  const present = new Set(STORES.flatMap((s) => [...current[s], ...puts[s]].map((r) => `${s}:${r.id}`)));
+  const visibleIds = new Set();
+  for (const store of STORES) {
+    for (const r of current[store]) if (tells(store, r, existing)) visibleIds.add(`${store}:${r.id}`);
+    for (const r of puts[store]) if (shown.has(r)) visibleIds.add(`${store}:${r.id}`);
+  }
+  const still = (incoming.deleted ?? []).filter((d) => visibleIds.has(d.id)).length;
   puts.deleted = (incoming.deleted ?? []).filter((d) => !present.has(d.id) && (gone.get(d.id) ?? "") < d.deletedAt);
   if (still) notes.push(`${still === 1 ? "One thing that was" : `${still} things that were`} deleted where this file was made ${still === 1 ? "is" : "are"} still here, and ${still === 1 ? "stays" : "stay"}.`);
-  return { puts, counts, notes, questions: { deleted: STORES.some((s) => counts[s].deleted) } };
+  return { puts, counts, notes, questions: { deleted: STORES.some((s) => counts[s].deleted) }, hasWrites: ALL.some((s) => puts[s].length) };
 }

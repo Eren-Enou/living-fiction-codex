@@ -25,6 +25,10 @@ does not show the books themselves. It remembers where you are and what you thou
 
 What changed: [Changelog](CHANGELOG.md).
 
+The unpublished `phase-4a` preview adds tags, reading preferences, library filters and suggestions for what to read next.
+Personal tags stay out of assistant requests. Backup imports preserve conflicting verified records and count only what
+the reader has reached. See [the phone guide](docs/PHONE.md#choosing-what-to-read-next).
+
 **Install it:** open <https://eren-enou.github.io/living-fiction-codex/> in Safari on an iPhone, tap Share, then *Add to Home Screen*. That
 address serves only the program; it never receives what you enter. See [The phone app](docs/PHONE.md) for trying it on a computer and what is not yet tested.
 

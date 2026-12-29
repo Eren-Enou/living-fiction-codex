@@ -164,6 +164,16 @@ test("a desktop story becomes a title, and coming again does not double it", () 
   assert.throws(() => bring(empty, world(5, (w) => { w.tables.notes[0].body = 5; })), /damaged/);
 });
 
+test("a phone backup cannot replace a verified fact inside a desktop story", () => {
+  const mine = apply(empty, bring(empty, world(5, (w) => { w.tables.assertions[2].status = "verified"; })));
+  const copy = structuredClone(mine);
+  copy.worlds[0].updatedAt = later(99).toISOString();
+  copy.worlds[0].document.tables.assertions[2].value = "Trader";
+  const plan = merge(mine, through(copy));
+  assert.deepEqual(plan.puts.worlds, []);
+  assert.match(plan.notes.join(), /kept/);
+});
+
 test("a desktop note from a chapter ahead stays out of the journal until then", () => {
   const { titles: [title], journal } = apply(empty, bring(empty, world()));
   assert.deepEqual(journal.filter((e) => reached(e, title)).map((e) => e.body), ["Hm."]);

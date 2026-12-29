@@ -26,7 +26,7 @@ export const tagName = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 export const tagKey = (name) => fold(tagName(name));
 export function addTag(tags, kind, text) {
   const name = tagName(text);
-  if (!name) throw new Error("Write a tag first.");
+  if (!tagKey(name)) throw new Error("Write a tag first.");
   if (name.length > LONGEST) throw new Error(`A tag can be up to ${LONGEST} characters long.`);
   if (tags.some((t) => tagKey(t.name) === tagKey(name))) return tags;
   if (tags.length >= MOST_TAGS) throw new Error(`A story can have up to ${MOST_TAGS} tags.`);
@@ -40,7 +40,11 @@ export function vocabulary(titles) {
   const found = new Map();
   for (const t of [...mine(titles)].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) for (const { kind, name } of t.tags ?? []) {
     const key = tagKey(name), known = found.get(key);
-    if (known) known.count++; else found.set(key, { key, name, kind, count: 1 });
+    if (known) {
+      known.count++;
+      // Two imported libraries can disagree about a tag. Keep the more private classification.
+      if (kind === "own") known.kind = kind;
+    } else found.set(key, { key, name, kind, count: 1 });
   }
   return [...found.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
@@ -86,7 +90,8 @@ export function withReason(title, event, picks, note, now) {
 // The latest rated review of each story. `journal` holds only entries the reader has reached.
 export function ratings(titles, journal) {
   const ids = new Set(mine(titles).map((t) => t.id)), found = new Map();
-  for (const e of journal) if (e.kind === "review" && e.rating && ids.has(e.titleId) && e.createdAt >= (found.get(e.titleId)?.createdAt ?? "")) found.set(e.titleId, e);
+  // The title screen and rating editor take the first review in journal order.
+  for (const e of journal) if (e.kind === "review" && e.rating && ids.has(e.titleId) && e.createdAt > (found.get(e.titleId)?.createdAt ?? "")) found.set(e.titleId, e);
   return new Map([...found].map(([id, e]) => [id, e.rating]));
 }
 export const LIKED = 4, DISLIKED = 2, ENOUGH = 2;
@@ -107,13 +112,16 @@ export function profile(titles, journal, tastes) {
   const spelled = new Map(vocabulary(titles).map((t) => [t.key, t]));
   for (const t of [...own].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))) for (const tag of t.tags ?? []) {
     if (tag.kind === "own") continue;
-    const first = spelled.get(tagKey(tag.name)), e = entry(first.name, first.kind === "own" ? tag.kind : first.kind), r = rated.get(t.id), known = { id: t.id, title: t.title, rating: r ?? null };
+    const first = spelled.get(tagKey(tag.name));
+    if (first.kind === "own") continue;
+    const e = entry(first.name, first.kind), r = rated.get(t.id), known = { id: t.id, title: t.title, rating: r ?? null };
     e.stories++;
     if (r >= LIKED) e.liked.push(known); else if (r <= DISLIKED) e.disliked.push(known); else if (r) e.between.push(known);
     else { e.unrated++; const left = reason(t, "dropped"); if (t.status === "completed") e.finished.push(known); else if (t.status === "dropped" && left && about(left)) e.left.push(known); }
   }
-  for (const t of tastes) entry(t.name, t.kind);
-  const said = new Map(tastes.map((t) => [t.id, t.stance])), everyone = [...rated.values()], likes = (list) => list.filter((r) => r >= LIKED).length;
+  const preferences = tastes.filter((t) => t.kind !== "own" && spelled.get(t.id)?.kind !== "own");
+  for (const t of preferences) entry(t.name, t.kind);
+  const said = new Map(preferences.map((t) => [t.id, t.stance])), everyone = [...rated.values()], likes = (list) => list.filter((r) => r >= LIKED).length;
   for (const e of tags.values()) {
     const good = e.liked.length, bad = e.disliked.length, n = good + bad + e.between.length;
     e.rated = n;
@@ -126,8 +134,9 @@ export function profile(titles, journal, tastes) {
     e.differs = e.source === "said" && ["like", "avoid"].includes(e.stance) && ["like", "avoid"].includes(e.shows) && e.stance !== e.shows;
   }
   const all = [...tags.values()].sort((a, b) => b.rated - a.rated || b.stories - a.stories || a.name.localeCompare(b.name));
-  return { tags: new Map(all.map((e) => [e.key, e])), all, rated, titles: own.length, tagged: own.filter((t) => (t.tags ?? []).some((x) => x.kind !== "own")).length,
-    both: own.filter((t) => rated.has(t.id) && (t.tags ?? []).some((x) => x.kind !== "own")).length };
+  const tagged = own.filter((t) => (t.tags ?? []).some((x) => spelled.get(tagKey(x.name)).kind !== "own"));
+  return { tags: new Map(all.map((e) => [e.key, e])), all, rated, titles: own.length, tagged: tagged.length,
+    both: tagged.filter((t) => rated.has(t.id)).length };
 }
 
 // Tags that at least two enjoyed stories share, with those stories.

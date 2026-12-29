@@ -70,6 +70,26 @@ test("personal tags say nothing about taste", () => {
   assert.match(missing(t, known), /none of them has tags/);
 });
 
+test("assistant filters only name public tags, even with stale filters or imported personal preferences", () => {
+  const title = story_("Book", ["own:Private shelf", "Fantasy"]);
+  const known = profile([title], [], [say("Private shelf", "like", "own")]);
+  const chosen = material([title], known);
+  const filter = { ...OPEN, tags: ["private shelf", "fantasy", "removed"] };
+  const prompt = discoveryRequest({ chosen, filter, tags: vocabulary([title]) });
+  assert.match(prompt, /IT SHOULD BE\n- Fantasy/);
+  assert.doesNotMatch(prompt, /private shelf|removed/i);
+  assert.deepEqual(chosen.tastes, []);
+  const mixed = [story_("Earlier", ["Private shelf"], { createdAt: day(1).toISOString() }), title];
+  const taste = profile(mixed, [], [say("Private shelf", "like")]);
+  const request = discoveryRequest({ chosen: material(mixed, taste), filter, tags: vocabulary(mixed) });
+  assert.doesNotMatch(request, /private shelf/i);
+});
+
+test("tied reviews use the first review in journal order", () => {
+  const title = story_("Book"), journal = [rate(title, 5), rate(title, 1)];
+  assert.equal(ratings([title], journal).get(title.id), 5);
+});
+
 test("planned stories come in an order that can be explained", () => {
   const liked = [story_("A", ["Fantasy", "trope:Slow burn"]), story_("B", ["Fantasy", "trope:Slow burn"])], bad = [story_("C", ["Horror"]), story_("D", ["Horror"])];
   const next = (name, ...tags) => story_(name, tags, { status: "planned" }), planned = [next("Untagged"), next("Scary", "Horror"), next("Both", "Fantasy", "Horror"), next("Guess", "Fantasy"), next("Said", "mood:Cosy"), next("Twin", "Fantasy", "Slow burn")];
@@ -169,6 +189,22 @@ test("a file from before tags existed takes none away", () => {
 test("damaged tags, reasons and tastes are refused with the whole file", () => {
   for (const spoil of [(f) => { f.titles[0].tags = "x"; }, (f) => { f.titles[0].tags[0].kind = "constructor"; }, (f) => { f.titles[0].tags[0].name = "x".repeat(99); }, (f) => { f.titles[0].tags[0].name = 5; }, (f) => { f.titles[0].reasons[0].picks = ["toString"]; },
     (f) => { f.titles[0].reasons[0].event = "__proto__"; }, (f) => { f.titles[0].reasons[0].at = "soon"; }, (f) => { f.tastes[0].stance = "love"; }, (f) => { f.tastes[0].id = "other"; }, (f) => { delete f.tastes; }]) assert.throws(() => file(full, spoil), /damaged/);
+});
+
+test("a deleted preference with a long normalized key survives export and import", () => {
+  const preference = say("\uFDFA".repeat(60), "like");
+  assert.ok(preference.id.length > 600);
+  assert.deepEqual(file({ ...empty, tastes: [preference] }).tastes, [preference]);
+  const deleted = [{ id: `tastes:${preference.id}`, deletedAt: day(2).toISOString() }];
+  assert.deepEqual(file({ ...empty, deleted }).deleted, deleted);
+  assert.deepEqual(merge({ ...empty, deleted }, file({ ...empty, tastes: [preference] })).puts.tastes, []);
+});
+
+test("invalid preference and reason choices cannot pass by string coercion", () => {
+  assert.throws(() => file(full, (f) => { f.tastes[0].kind = "own"; }), /damaged/);
+  assert.throws(() => file(full, (f) => { f.tastes[0].stance = ["like"]; }), /damaged/);
+  assert.throws(() => file(full, (f) => { f.titles[0].reasons[0].picks = [["premise"]]; }), /damaged/);
+  assert.throws(() => addTag([], "genre", "\u0301"));
 });
 
 test("a desktop story imported again keeps the tags given here", () => {
