@@ -12,3 +12,18 @@ export const CHANGES = ["What to read next: your planned and paused stories, wit
 
 // A newer version that is downloaded and waits. Set by app.js, shown in Settings.
 export const update = { start: null };
+
+// Offers a downloaded version, once. Browsers may finish the download before this listens and then say nothing more, so it
+// looks at what is there as well as waiting for word, and looks again a little later.
+export function watchFor(registration, controlled, offer) {
+  let offered = null;
+  const check = () => {
+    const ready = registration.waiting ?? (registration.installing?.state === "installed" ? registration.installing : null);
+    if (ready && ready !== offered && controlled()) { offered = ready; offer(ready); }
+  };
+  const follow = () => { registration.installing?.addEventListener("statechange", check); check(); };
+  registration.addEventListener("updatefound", follow);
+  follow();
+  for (const wait of [1000, 3000, 10000]) setTimeout(check, wait);
+  return check;
+}

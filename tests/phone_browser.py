@@ -94,14 +94,16 @@ class BrowserCase(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-            for step in steps:
-                server.offline, server.newer = "offline" in step, step == "update"
-                with self.subTest(step):
-                    result = self.browse(server, profile, step)
-                    self.assertIsNone(result["error"], f"{step}: {result['error']}")
-                    self.assertTrue(result["log"])
-                    logs[step] = result["log"]
+        profile = tempfile.mkdtemp()
+        # Edge may hold a file for a moment after it was stopped. TemporaryDirectory would fail the test for that.
+        self.addCleanup(shutil.rmtree, profile, ignore_errors=True)
+        for step in steps:
+            server.offline, server.newer = "offline" in step, step == "update"
+            with self.subTest(step):
+                result = self.browse(server, profile, step)
+                self.assertIsNone(result["error"], f"{step}: {result['error']}")
+                self.assertTrue(result["log"])
+                logs[step] = result["log"]
         return logs
 
     def browse(self, server, profile, step):

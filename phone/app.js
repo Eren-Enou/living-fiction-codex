@@ -8,7 +8,7 @@ import { reviewView, talkView } from "./talkviews.js";
 import { installed, settingsView } from "./settings.js";
 import { guideView } from "./guide.js";
 import { discoverView, tasteView } from "./discoverviews.js";
-import { VERSION, update } from "./about.js";
+import { VERSION, update, watchFor } from "./about.js";
 
 const TABS = [["", "Reading", "now", nowView], ["library", "Library", "library", libraryView], ["journal", "Journal", "journal", journalView], ["history", "History", "history", historyView]];
 const root = document.getElementById("app"), places = new Map();
@@ -92,12 +92,8 @@ function program() {
   let replaced = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !replaced) { replaced = true; location.reload(); } });
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((registration) => {
-    const offer = (worker) => { if (worker && navigator.serviceWorker.controller) { update.start = () => worker.postMessage("use-new-version"); toast("A new version is ready.", "Update", update.start); } };
-    offer(registration.waiting);
-    const watch = (worker) => worker?.addEventListener("statechange", () => { if (worker.state === "installed") offer(worker); });
-    watch(registration.installing);  // The browser may have found it before this ran, and then says nothing more.
-    registration.addEventListener("updatefound", () => watch(registration.installing));
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) registration.update().catch(() => {}); });
+    const check = watchFor(registration, () => navigator.serviceWorker.controller, (worker) => { update.start = () => worker.postMessage("use-new-version"); toast("A new version is ready.", "Update", update.start); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { check(); registration.update().catch(() => {}); } });
   }).catch(() => {});  // Without it the app still works, but only with a connection.
 }
 
