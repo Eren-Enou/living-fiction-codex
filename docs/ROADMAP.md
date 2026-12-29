@@ -6,7 +6,8 @@ The main direction is now the iPhone app. Its phases are in [MOBILE_PLAN.md](MOB
 - **Phase 2, story reference**: built and published: desktop stories, looking back, search, quick entry.
 - **Phase 3A, reading companion**: built and published: discussions and suggestions through any assistant, by copy and paste.
 - **Phase 3B, daily use**: version 1.0.0. Reading screen, recap, shorter assistant steps, guide and demo, recovery.
-- **Next**: work through the [iPhone checklist](IPHONE_CHECKLIST.md), then use it daily. Phase 4 waits until that has gone well.
+- **Next**: use it daily. The [iPhone checklist](IPHONE_CHECKLIST.md#results) is approved, except for a week of keeping data and VoiceOver.
+  Phase 4 waits until the week has gone well.
 
 Known gaps: two titles for the same story cannot be merged, and exported files are not encrypted.
 

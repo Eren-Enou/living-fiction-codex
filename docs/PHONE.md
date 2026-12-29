@@ -208,4 +208,4 @@ deletions, and storage that fails in the middle of a write.
 `tests/webkit.py` repeats the walks in Safari on a Mac and in Mobile Safari in the iPhone Simulator, through
 `.github/workflows/webkit.yml`.
 
-**No test covers a physical iPhone.** Use the [checklist](IPHONE_CHECKLIST.md).
+**No automated test covers a physical iPhone.** Use the [checklist](IPHONE_CHECKLIST.md), which also holds the results so far.

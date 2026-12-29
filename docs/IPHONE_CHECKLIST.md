@@ -5,6 +5,14 @@ Address: <https://eren-enou.github.io/living-fiction-codex/>
 
 **If you already use the app, export first** (Settings, Export).
 
+## Results
+
+| Version | Date | Result |
+|---|---|---|
+| 1.0.0 | 2026-12-28 | The owner went through the list on an iPhone and approved it. Still open: whether everything stays for a week, and VoiceOver (low priority) |
+
+The boxes stay empty, for the next version.
+
 ## Install or update
 
 - [ ] New: Safari, Share, *Add to Home Screen*. It opens without Safari's bars, and Settings says *Installed. It works without a connection.*

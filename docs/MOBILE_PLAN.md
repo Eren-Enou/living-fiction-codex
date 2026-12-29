@@ -80,13 +80,13 @@ state and a serial never looks like an incomplete book.
 
 1. **Foundation** (done): installable shell, navigation, library, progress, journal, history,
    export and import.
-2. **Story reference** (done, awaiting the [iPhone checklist](IPHONE_CHECKLIST.md)): the desktop's projection on the
+2. **Story reference** (done, approved on an [iPhone](IPHONE_CHECKLIST.md#results)): the desktop's projection on the
    phone, desktop stories, looking back, search, and quick entry. Dates of phone
    records can be corrected, duplicates merged, and a story sent to the desktop as a new one.
 3. **AI companion**
-   - *3A* (done, awaiting the checklist): text for any assistant by copy and paste, limited to the recorded position; saved
+   - *3A* (done, approved on an iPhone): text for any assistant by copy and paste, limited to the recorded position; saved
      discussions; suggestions for the codex that the reader decides on.
-   - *3B* (done, awaiting the checklist): daily use, first use, recovery, release 1.0.0.
+   - *3B* (done, approved on an iPhone; a week of keeping data and VoiceOver are open): daily use, first use, recovery, release 1.0.0.
    - *Later, perhaps*: an assistant inside the app. Which provider, what it costs and what text leaves the phone each
      need a decision first.
 4. **Recommendations** from ratings, reviews and history, explained by what they are based on.
